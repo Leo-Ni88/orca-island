@@ -46,7 +46,7 @@ A small glyph shows what each row is: a terminal, a bot, or Orca itself. Hoverin
   - click **↗** on the row, the button in the opened row, or a peek;
   - or press **⌃⌥⇧U** anywhere for the next row that needs you.
 
-  Terminal rows take you to that terminal. For bots, Orca can't yet open a specific tab, so the island says where to look, for example 「请在右侧切到『主页』」.
+  Terminal rows take you to that terminal. A bot's "needs you" item opens that item in Orca (Orca 1.4.293 or newer). For a bot chat, Orca can't yet open one chat tab, so the island names the chat to switch to.
 
 | A terminal prompt | A bot item with two questions | Where to look |
 |---|---|---|
@@ -56,14 +56,12 @@ A small glyph shows what each row is: a terminal, a bot, or Orca itself. Hoverin
 
 These come from Orca, not the island. They go away once Orca adds the APIs: see [Needs Orca](docs/roadmap.md#needs-orca).
 
-- **Jumping to a bot's "needs you" item opens the bot, not the item.**
-  - Orca doesn't yet let a plugin open one item, so if that bot is already open, nothing visible changes.
-  - The island shows the item's number and where to click instead: 「主页」 → 「需要你处理」 → `#61 …`.
-  - For the same reason, bot items are answered in Orca, not in the island.
-  - Upstream: [stablyai/orca#48010](https://github.com/stablyai/orca/issues/48010) and [stablyai/orca#49398](https://github.com/stablyai/orca/pull/49398).
-- **The right sidebar's tab isn't switched for you.**
-  - For bot items and chats, Orca keeps whichever right-sidebar tab was open last (主页, 聊天, or a plugin panel). Plugins can't choose it.
-  - The island tells you which tab to open and, for chats, which chat.
+- **Bot items open directly only on Orca 1.4.293 or newer.**
+  - Older Orca opens the bot but not the item, and ignores the item number in the link.
+- **Bot items are answered in Orca, not in the island.** Orca doesn't yet let a plugin answer them: [stablyai/orca#48010](https://github.com/stablyai/orca/issues/48010).
+- **A bot chat's tab isn't switched for you.**
+  - Orca keeps whichever right-sidebar tab was open last (主页, 聊天, or a plugin panel). Plugins can't choose it.
+  - The island tells you which chat to switch to.
 
 ### Answer from the island (opt-in)
 
@@ -196,16 +194,14 @@ Island for Orca 是 [Orca](https://orca.dev) 的 macOS 插件。它在屏幕顶�
 - **打开一行，或直接跳过去**
   - 点一行，在小岛里查看问题、选项和来源。
   - 要跳到 Orca：点这一行的 **↗**、打开后的按钮、或点预览；也可以在任何地方按 **⌃⌥⇧U** 跳到下一条等你的事。
-  - 终端行会直接跳到那个终端。Bot 的具体标签页 Orca 还不能直接打开，小岛会告诉你去哪里找，例如「请在右侧切到『主页』」。
+  - 终端行会直接跳到那个终端。Bot 的「需要你处理」事项会在 Orca 里直接打开那一项（需要 Orca 1.4.293 或更新）。Bot 的聊天标签页 Orca 还不能直接打开，小岛会告诉你切到哪个聊天。
 - **已知限制**：来自 Orca，不是小岛本身的问题。Orca 提供相应接口后就会消失，见 [Needs Orca](docs/roadmap.md#needs-orca)。
-  - **跳到某个 bot 的「需要你处理」事项时，只能打开这个 bot，打不开那一项。**
-    - Orca 目前不允许插件直接打开某一项；如果这个 bot 已经打开，跳转后屏幕上看不到变化。
-    - 小岛会显示事项编号和点击路径：「主页」→「需要你处理」→「#61 …」。
-    - 同样的原因，bot 的问题需要在 Orca 里回答。
-    - 上游进展：[stablyai/orca#48010](https://github.com/stablyai/orca/issues/48010)、[stablyai/orca#49398](https://github.com/stablyai/orca/pull/49398)。
-  - **不会自动切换右侧边栏的标签页。**
-    - 对 bot 事项和聊天，Orca 会停在上次打开的那个标签（主页、聊天或某个插件面板），插件无法选择。
-    - 小岛会告诉你该切到哪个标签；如果是聊天，还会告诉你是哪个聊天。
+  - **直接打开 bot 事项需要 Orca 1.4.293 或更新。**
+    - 更早的 Orca 会忽略链接里的事项编号，只打开这个 bot。
+  - **Bot 的问题需要在 Orca 里回答。** Orca 目前不允许插件回答：[stablyai/orca#48010](https://github.com/stablyai/orca/issues/48010)。
+  - **Bot 聊天不会自动切换标签页。**
+    - Orca 会停在上次打开的那个右侧标签（主页、聊天或某个插件面板），插件无法选择。
+    - 小岛会告诉你切到哪个聊天。
 - **在小岛里直接回答（默认关闭）**
   - 在 ⚙ 里打开并确认后，可以直接选择选项或输入回复，回答 Claude Code 的提示。
   - 输入之前，插件会先确认终端上的提示仍是你看到的那一个。

@@ -64,12 +64,17 @@ export type Chat = { id: string; title?: string | null }
 type Any = Record<string, any>
 export const botUrl = (botId: string): string => `orca://bot/${botId}`
 /**
- * A bot link that also names one item: `orca://bot/<botId>?botItem=<uid>` (stablyai/orca#49398).
- * Orca versions without that change ignore the parameter and still open the bot, so it is safe to
- * send now. Uids that are all digits (or not a plain token) are refused by that change: none sent then.
+ * A bot link that also opens one item: `orca://bot/<botId>?botItem=<item number>` (Orca 1.4.293+).
+ * Orca reads the number, the one shown as `#11`, and refuses the whole link if it is anything else,
+ * so without a valid number the plain bot link is sent. Older Orca ignores the parameter and opens the bot.
  */
-export const BOT_ITEM_UID = /^(?!\d+$)[A-Za-z0-9_-]{1,128}$/
-export const botItemUrl = (botId: string, uid: string): string => (BOT_ITEM_UID.test(uid) ? `${botUrl(botId)}?botItem=${encodeURIComponent(uid)}` : botUrl(botId))
+export const BOT_ITEM_NUMBER = /^[1-9]\d{0,9}$/
+export const botItemUrl = (botId: string, number: unknown): string => {
+  const n = typeof number === 'number' && Number.isSafeInteger(number) ? String(number) : ''
+  return BOT_ITEM_NUMBER.test(n) ? `${botUrl(botId)}?botItem=${n}` : botUrl(botId)
+}
+/** The bot link opens the item itself (the island has nothing to point at then). */
+export const opensItem = (url: string | undefined): boolean => !!url && /[?&]botItem=[1-9]\d*$/.test(url)
 
 // ---- pure parsers (tested on recorded shapes) ---------------------------------------------------
 
@@ -96,7 +101,7 @@ export function parseBotItems(result: Any, now: number): External[] {
         since: i.lastActivityAt ?? now,
         botId: bot.id,
         botName: bot.name,
-        openUrl: botItemUrl(bot.id, i.uid)
+        openUrl: botItemUrl(bot.id, i.number)
       }
     })
 }

@@ -13,7 +13,7 @@ import { IslandBridge, type HelperKind, type HelperMsg } from './bridge'
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { SessionStore, DEFAULT_CONFIG, itemIdOf, type Alert, type Item, type Summary, type Config, type ExternalEntry } from './state'
-import { OrcaSource, DEFAULT_CLI, cliRunner, walPathOf, botUrl, type External, type PsWorktree, type Run, type SourceOutput } from './orca-source'
+import { OrcaSource, DEFAULT_CLI, cliRunner, walPathOf, botUrl, opensItem, type External, type PsWorktree, type Run, type SourceOutput } from './orca-source'
 import { Answerer } from './answer'
 import { ensureHelper, type BuildResult } from './helper-build'
 import { jump, jumpTarget } from './jump'
@@ -112,14 +112,16 @@ export function shortTitle(t: string, max = 24): string {
   return t
 }
 /**
- * What to say after a jump Orca could not finish for us (bot items and chats). Orca opens the bot but
- * cannot open one item or chat tab for a plugin, so name exactly what to click, number first.
+ * What to say after a jump Orca could not finish for us (chats, and bot items without a number).
+ * A bot item link with `?botItem=<number>` opens the item itself: nothing to say then. Otherwise
+ * name exactly what to click, number first.
  * `again`: this bot was opened by the previous jump too, so nothing visible changes; say so plainly.
  */
-export function jumpHint(it: Pick<Item, 'kind' | 'bot' | 'workspace' | 'title' | 'name' | 'tab' | 'botChat'>, again: boolean): string | undefined {
+export function jumpHint(it: Pick<Item, 'kind' | 'bot' | 'workspace' | 'title' | 'name' | 'tab' | 'botChat' | 'openUrl'>, again: boolean): string | undefined {
   const bot = it.bot ?? it.workspace ?? 'Orca'
   const lead = again ? `${bot} 已经打开。` : `已打开 ${bot}。`
   if (it.kind === 'bot_item') {
+    if (opensItem(it.openUrl)) return undefined
     const t = it.name ?? it.title
     const m = /^(#\d+)\s*(.*)$/.exec(t)
     const label = m ? `${m[1]} ${shortTitle(m[2])}` : shortTitle(t)
@@ -527,7 +529,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   /** The bot the previous jump opened: opening it again changes nothing on screen. */
   let lastBotUrl: string | undefined
   const openUrl = (url: string): void => {
-    if (!/^orca:\/\/bot\/[A-Za-z0-9_-]{1,128}(\?botItem=(?!\d+$)[A-Za-z0-9_-]{1,128})?$/.test(url)) return
+    if (!/^orca:\/\/bot\/[A-Za-z0-9_-]{1,128}(\?botItem=[1-9]\d{0,9})?$/.test(url)) return
     if (testDeps.open) return testDeps.open(url)
     execFile(process.platform === 'darwin' ? '/usr/bin/open' : 'xdg-open', [url], (err) => err && orca.log(`open ${url}: ${String(err)}`))
   }
@@ -550,9 +552,9 @@ export default function activate(orca: OrcaWorkerApi): void {
       setTerminal: (t) => store.setTerminal(id, t)
     })
     store.markRead([id])
-    // Not exact (a chat or bot item): say which tab to switch to, since Orca cannot open it for us.
-    // Orca can open the bot but cannot pick its right-sidebar tab, nor a chat tab, for a plugin:
-    // say where to look. Bot items are listed under 主页 (需要你处理); chats under 聊天.
+    // Not exact: a chat, or a bot item without a number. Orca opens the bot but cannot pick a chat tab
+    // for a plugin, so say where to look (chats under 聊天; such bot items under 主页 → 需要你处理).
+    // A bot item link with its number opens the item, and jumpHint has nothing to add.
     if (!result.exact) {
       const t = jumpTarget(it)
       const botOf = (u: string) => u.replace(/\?.*$/, '')
