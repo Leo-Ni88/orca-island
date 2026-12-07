@@ -1,5 +1,6 @@
 // Where a jump goes, by source, using supported plugin methods and the bot deep link only.
 import { chatIdOf } from './directory'
+import { opensItem } from './orca-source'
 import type { Item } from './state'
 
 export type Target = (
@@ -14,7 +15,8 @@ export type Target = (
 
 /** `exact` only for a terminal pane; Orca has no supported way to open one chat or item. */
 export function jumpTarget(i: Item): Target {
-  if (i.kind === 'bot_item' && i.openUrl) return { kind: 'bot', url: i.openUrl, label: '去 Orca 回答', tab: i.tab }
+  // With `?botItem=<number>` Orca opens the item itself: no chat tab to point at.
+  if (i.kind === 'bot_item' && i.openUrl) return { kind: 'bot', url: i.openUrl, label: '去 Orca 回答', tab: opensItem(i.openUrl) ? undefined : i.tab }
   if (i.kind && i.kind !== 'session') return { kind: 'orca', label: '打开 Orca' }
   const chat = !!chatIdOf(i.paneKey)
   if (chat && i.botChat && i.openUrl) return { kind: 'bot', url: i.openUrl, label: `打开 ${i.bot ?? 'bot'}`, tab: i.tab }

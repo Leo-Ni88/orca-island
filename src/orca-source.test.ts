@@ -7,7 +7,7 @@ import * as main from './worker'
 
 // Workers in tests never compile the helper.
 main.testDeps.helperBinary = ''
-import { OrcaSource, botItemUrl, parseBotItems, parseFailedRuns, parseGates, parsePlugins, cliRunner, firstLine, type SourceOutput } from './orca-source'
+import { OrcaSource, botItemUrl, opensItem, parseBotItems, parseFailedRuns, parseGates, parsePlugins, cliRunner, firstLine, type SourceOutput } from './orca-source'
 import { Directory, MINE, buildGroups, fallbackName, isGeneric, secondary } from './directory'
 import { SessionStore, itemIdOf, type Alert, type ExternalEntry, type Item } from './state'
 
@@ -76,7 +76,7 @@ describe('parsers', () => {
     assert.equal(a.title, '#11 去掉前缀')
     assert.equal(a.detail, '兼容期多久？')
     assert.deepEqual(a.options, ['4 周', '8 周'])
-    assert.equal(a.openUrl, 'orca://bot/11111111-0000-4000-8000-000000000001?botItem=item-1')
+    assert.equal(a.openUrl, 'orca://bot/11111111-0000-4000-8000-000000000001?botItem=11')
     assert.equal(b.detail, '需要看一下')
     assert.equal(b.options, undefined)
   })
@@ -363,21 +363,20 @@ describe('worker', () => {
     await until(() => w.host.callsOf('notifications.show').length === 1)
     assert.equal((w.host.callsOf('notifications.show')[0] as { title: string }).title, '需要你：登录页')
   })
-  test('bot item links: ?botItem=<uid> only for a valid uid (not all digits, plain token)', () => {
+  test('bot item links: ?botItem=<number> only for a valid item number (what Orca 1.4.293 accepts)', () => {
     const B = '11111111-0000-4000-8000-000000000001'
-    assert.equal(botItemUrl(B, 'item-1'), `orca://bot/${B}?botItem=item-1`)
-    assert.equal(botItemUrl(B, 'a1B2_c3-d4'), `orca://bot/${B}?botItem=a1B2_c3-d4`)
-    assert.equal(botItemUrl(B, '12345'), `orca://bot/${B}`, 'all digits: refused upstream, so not sent')
-    assert.equal(botItemUrl(B, 'x y'), `orca://bot/${B}`)
-    assert.equal(botItemUrl(B, 'a&b=c'), `orca://bot/${B}`)
-    assert.equal(botItemUrl(B, ''), `orca://bot/${B}`)
-    assert.equal(botItemUrl(B, 'x'.repeat(129)), `orca://bot/${B}`)
+    assert.equal(botItemUrl(B, 11), `orca://bot/${B}?botItem=11`)
+    assert.equal(botItemUrl(B, 9_999_999_999), `orca://bot/${B}?botItem=9999999999`)
+    // Orca refuses the whole link for anything else, so the plain bot link goes instead.
+    for (const n of [undefined, null, 0, -3, 1.5, NaN, 10_000_000_000, '11', 'item-1', ''] as unknown[]) assert.equal(botItemUrl(B, n), `orca://bot/${B}`, String(n))
+    assert.ok(opensItem(`orca://bot/${B}?botItem=11`))
+    assert.ok(!opensItem(`orca://bot/${B}`) && !opensItem(undefined))
   })
   test('click on a bot item opens its deep link and nothing else', async () => {
     const w = await up(fakeCli({ plugins: { plugins: [] }, runs: { runs: [] }, gates: { gates: [] } }))
     await until(async () => (await w.items()).some((i) => i.kind === 'bot_item'))
     await w.worker.command('island.statusClick')
-    assert.deepEqual(w.opened, ['orca://bot/11111111-0000-4000-8000-000000000001?botItem=item-1'], 'the item uid rides along (stablyai/orca#49398); older Orca ignores it')
+    assert.deepEqual(w.opened, ['orca://bot/11111111-0000-4000-8000-000000000001?botItem=11'], 'the item number rides along (Orca 1.4.293+); older Orca ignores it')
     assert.equal(w.host.callsOf('terminal.focus').length, 0)
   })
   test('grouping mode is remembered', async () => {

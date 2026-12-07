@@ -118,6 +118,7 @@ describe('peek queue', () => {
     const bi = { kind: 'bot_item' as const, bot: 'atlas', title: '#61 处理贡献者的 PR #8：redact secrets in prompt excerpts' }
     assert.equal(main.jumpHint(bi, false), '#61：已打开 atlas。请在右侧「主页」→「需要你处理」里点开「#61 处理贡献者的 PR #8…」')
     assert.equal(main.jumpHint(bi, true), '#61：atlas 已经打开。请在右侧「主页」→「需要你处理」里点开「#61 处理贡献者的 PR #8…」')
+    assert.equal(main.jumpHint({ ...bi, openUrl: 'orca://bot/1?botItem=61' }, false), undefined, 'the link opens the item: nothing to point at')
     assert.equal(main.jumpHint({ botChat: true, bot: 'nova', tab: 'Release planning for the next sprint' }, false), '已打开 nova。请在右侧「聊天」里切到「Release planning for…」')
     assert.equal(main.jumpHint({ kind: 'session', title: 'x' }, false), undefined)
   })
@@ -240,6 +241,7 @@ describe('jump targets', () => {
     assert.equal((await jump(worker, host().h)).tab, 'Fix login')
     const bi = item({ kind: 'bot_item', openUrl: 'orca://bot/1', tab: 'Home：daily' })
     assert.equal((await jump(bi, host().h)).tab, 'Home：daily')
+    assert.equal((await jump({ ...bi, openUrl: 'orca://bot/1?botItem=7' }, host().h)).tab, undefined, 'the link opens the item itself')
     const term = item({ terminalId: 't1', tab: 'ignored' })
     const r = await jump(term, host().h)
     assert.deepEqual([r.exact, r.tab], [true, undefined], 'terminal jumps are exact: no hint')
@@ -385,7 +387,7 @@ describe('detail view and answering', () => {
     assert.deepEqual(d.asks[1].options.map((o: { label: string }) => o.label), ['能打，焦点也还回去了', '能打，但焦点没还回去', '打不了字'])
     assert.equal(d.primary, '去 Orca 回答')
     await w.req('island.helperMsg', { type: 'clicked', action: 'pick', id: 'x:item:item-multi', label: '打不了字' })
-    assert.deepEqual(opened, ['orca://bot/11111111-0000-4000-8000-000000000001?botItem=item-multi'])
+    assert.deepEqual(opened, ['orca://bot/11111111-0000-4000-8000-000000000001?botItem=45'])
   })
   test('detail explains a missing input: Orca-only, or the switch is off', async () => {
     const bot = await up({ cli: true, grant: true })
@@ -411,15 +413,14 @@ describe('detail view and answering', () => {
     await w.worker.emit('workspace.changed', { context: { workspaceId: 'identity:ws', branch: 'main', displayName: 'ws', terminals: [{ id: 'tx' }] } })
     assert.equal((await w.req('island.items')).items.length, 0)
   })
-  test('after a bot-item jump the pill says where to look (主页)', async () => {
+  test('a bot-item jump opens the item itself: no hint on the pill', async () => {
     const w = await up({ cli: true })
     const hints: string[] = []
     main.testDeps.hint = (t) => hints.push(t)
     for (let i = 0; i < 50 && !(await w.req('island.items')).items.some((x: { id: string }) => x.id === 'x:item:item-1'); i++) await tick(40)
     assert.equal((await w.req('island.jump', { id: 'x:item:item-1' })).target, 'bot')
-    // Jumping again to the same bot (e.g. the owner is on 主页 but looking at another item): no "opened".
     await w.req('island.jump', { id: 'x:item:item-1' })
-    assert.deepEqual(hints, ['#11：已打开 alpha。请在右侧「主页」→「需要你处理」里点开「#11 去掉前缀」', '#11：alpha 已经打开。请在右侧「主页」→「需要你处理」里点开「#11 去掉前缀」'])
+    assert.deepEqual(hints, [])
     main.testDeps.hint = undefined
   })
   test('opening an item clears its 新 marker and keeps the prompt', async () => {
@@ -719,7 +720,7 @@ test('real helper: the ⏻ and ⚙ header icons are the same optical size', { sk
   b.stop()
 })
 
-test('openUrl accepts the bot link with ?botItem= and nothing looser', async () => {
+test('openUrl accepts the bot link with ?botItem=<number> and nothing looser', async () => {
   const opened: string[] = []
   const before = main.testDeps.open
   main.testDeps.open = (u) => opened.push(u)
@@ -728,8 +729,8 @@ test('openUrl accepts the bot link with ?botItem= and nothing looser', async () 
   try {
     await tick(60)
     const bot = (url: string) => w.request('island.helperMsg' as never, { type: 'open_url_test', url } as never)
-    for (const u of ['orca://bot/abc-1', 'orca://bot/abc-1?botItem=item-9', 'orca://bot/abc?botItem=123', 'orca://bot/abc?botItem=a&x=1', 'orca://bot/abc?other=1', 'https://example.invalid', 'orca://bot/../x']) await bot(u)
-    assert.deepEqual(opened, ['orca://bot/abc-1', 'orca://bot/abc-1?botItem=item-9'])
+    for (const u of ['orca://bot/abc-1', 'orca://bot/abc-1?botItem=123', 'orca://bot/abc?botItem=item-9', 'orca://bot/abc?botItem=0', 'orca://bot/abc?botItem=12345678901', 'orca://bot/abc?botItem=1&x=1', 'orca://bot/abc?other=1', 'https://example.invalid', 'orca://bot/../x']) await bot(u)
+    assert.deepEqual(opened, ['orca://bot/abc-1', 'orca://bot/abc-1?botItem=123'])
   } finally {
     main.testDeps.open = before ?? (() => {})
     await w.deactivate()

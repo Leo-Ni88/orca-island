@@ -234,7 +234,7 @@ def stills(tmp):
     def hint(h):
         demo.load(h)
         settle(1)
-        h.send({'type': 'hint', 'text': '已打开 atlas，请在右侧切到「主页」查看待你决定'})
+        h.send({'type': 'hint', 'text': '已打开 atlas。请在右侧「聊天」里切到「Release planning」'})
         settle(1)
         return snap(h, tmp, 'hint')
     out['hint'] = scene(hint)
@@ -460,7 +460,7 @@ def main():
             os.makedirs(os.path.join(OUT, 'readme'), exist_ok=True)
             for name, title, sub in [
                 ('power', '一键关闭', 'Off for an hour, until 8 tomorrow, or until you turn it back on.'),
-                ('hint', '跳转提示', 'When Orca cannot open the exact tab, the island says where to look.'),
+                ('hint', '跳转提示', 'When Orca cannot open the exact chat tab, the island says where to look.'),
                 ('away', '回来时的摘要', 'What changed while you were away, in plain sentences. Click to see those rows.'),
             ]:
                 screenshot(st[name], title, sub, os.path.join(OUT, 'readme', name + '.png'))

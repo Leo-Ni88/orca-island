@@ -329,7 +329,7 @@ struct Geo: Equatable {
     func size(_ m: Mode, _ model: Model) -> CGSize {
         switch m {
         case .hidden: return CGSize(width: notch ? notchW : 80, height: 0)
-        // A jump hint ("请在右侧切到「主页」") takes the whole pill, wide enough to read in full.
+        // A jump hint ("请在右侧「聊天」里切到「…」") takes the whole pill, wide enough to read in full.
         case .pill: return CGSize(width: (notch ? notchW + 220 : 320) + (model.hint.isEmpty ? 0 : hintExtra(model.hint)), height: barH)
         case .peek:
             let extra = model.peek == nil && !model.sumTitle.isEmpty ? CGFloat(max(0, model.sumLines.count + 1 - 2)) * 16 + 8 : 0
