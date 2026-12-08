@@ -84,7 +84,7 @@ func countsText(_ c: [String: Int]) -> NSAttributedString {
     return out
 }
 
-func parseItem(_ d: [String: Any]) -> Item? {
+func parseItem(_ d: [String: Any], _ t: Strings) -> Item? {
     guard let id = d["id"] as? String else { return nil }
     let now = Date().timeIntervalSince1970 * 1000
     return Item(id: id, title: (d["title"] as? String) ?? "Agent", workspace: d["workspace"] as? String,
@@ -94,7 +94,7 @@ func parseItem(_ d: [String: Any]) -> Item? {
                 unread: (d["unread"] as? Bool) ?? false,
                 sub: (d["sub"] as? String) ?? "", group: (d["group"] as? String) ?? "", detail: d["detail"] as? String,
                 options: (d["options"] as? [String]) ?? [], reply: (d["reply"] as? Bool) ?? false,
-                line: (d["line"] as? String) ?? "", jump: (d["jump"] as? String) ?? "打开 Orca", isNew: (d["isNew"] as? Bool) ?? false,
+                line: (d["line"] as? String) ?? "", jump: (d["jump"] as? String) ?? t.openOrca, isNew: (d["isNew"] as? Bool) ?? false,
                 source: (d["source"] as? String) ?? "")
 }
 
@@ -127,8 +127,125 @@ func tint(_ state: String) -> NSColor {
     default: return NSColor(white: 0.55, alpha: 1)
     }
 }
-func label(_ state: String) -> String {
-    ["needs_you": "需要你", "failed": "失败", "done": "完成", "interrupted": "已中断", "working": "运行中"][state] ?? state
+// MARK: - Text
+
+/// Every string the helper draws, one table per language. To add a language, add a table and list it in `all`;
+/// the compiler rejects a table that leaves a string out.
+struct Strings: Equatable {
+    /// The BCP-47 language subtag the table answers to: "en", "zh".
+    let code: String
+    let listSeparator: String
+    let states: [String: String]
+    /// A bare count spelled out, for tooltips: "8 questions waiting for you".
+    let needsYouCount, failedCount, doneCount, workingCount: (Int) -> String
+    let replied: (String) -> String
+    let waiting: (String) -> String
+    let moreNew: (Int) -> String
+    let view, new, collapse, recommended, openOrca, undo: String
+    let sources: [String: String]
+    let hide30, remove: String
+    let byProject, byBot, turnOff, settings: String
+    let offHour, offMorning, offForever: String
+    let markAllRead: String
+    let clearFinished: (Int) -> String
+    let snooze30: String
+    let answerInIsland, answerInIslandOn, answerNeedsAccess, answerWarning, confirmOn, cancel: String
+    let hideFromCapture, hideFromCaptureHelp, moreSettings: String
+    let pickInOrca, typeSomethingElse, answerOff, openGear, orcaOnly, send: String
+    let sending, openingOrca, handledElsewhere: String
+    let noAgents, groupByProject, groupByBot, snooze30Menu: String
+
+    static func == (a: Strings, b: Strings) -> Bool { a.code == b.code }
+
+    func label(_ state: String) -> String { states[state] ?? state }
+    func countNoun(_ state: String, _ n: Int) -> String {
+        switch state {
+        case "needs_you": return needsYouCount(n)
+        case "failed": return failedCount(n)
+        case "done", "interrupted": return doneCount(n)
+        case "working": return workingCount(n)
+        default: return "\(n)"
+        }
+    }
+
+    static let all: [Strings] = [.en, .zh]
+
+    /// The worker's `locale` wins; then the system's languages in order of preference; then English.
+    static func pick(_ locale: String?) -> Strings {
+        for tag in (locale.map { [$0] } ?? []) + Locale.preferredLanguages {
+            let lang = tag.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? ""
+            if let s = all.first(where: { $0.code == lang }) { return s }
+        }
+        return .en
+    }
+
+    static let en = Strings(
+        code: "en",
+        listSeparator: ", ",
+        states: ["needs_you": "Needs you", "failed": "Failed", "done": "Done", "interrupted": "Interrupted", "working": "Running"],
+        needsYouCount: { "\($0) \($0 == 1 ? "question" : "questions") waiting for you" },
+        failedCount: { "\($0) \($0 == 1 ? "task" : "tasks") failed" },
+        doneCount: { "\($0) \($0 == 1 ? "task" : "tasks") done" },
+        workingCount: { "\($0) \($0 == 1 ? "task" : "tasks") running" },
+        replied: { "\($0) replied" },
+        waiting: { "waiting \($0)" },
+        moreNew: { "\($0) more new \($0 == 1 ? "message" : "messages")" },
+        view: "View", new: "New", collapse: "Collapse", recommended: "Recommended", openOrca: "Open Orca", undo: "Undo",
+        sources: ["terminal": "Terminal session", "bot": "Bot", "orca": "Orca"],
+        hide30: "Hide for 30 minutes", remove: "Remove",
+        byProject: "Project", byBot: "Bot", turnOff: "Turn off Island", settings: "Settings",
+        offHour: "For 1 hour", offMorning: "Until 8 AM", offForever: "Until I turn it on",
+        markAllRead: "Mark all read",
+        clearFinished: { "Clear finished (\($0))" },
+        snooze30: "Snooze 30 min",
+        answerInIsland: "Answer directly in Island",
+        answerInIslandOn: "Answer Claude Code prompts from your terminals in Island. When this is off, Island does not read or type into any terminal.",
+        answerNeedsAccess: "First grant terminal read and write access in Orca.",
+        answerWarning: "When this is on, Island can type into your terminals",
+        confirmOn: "Turn on", cancel: "Cancel",
+        hideFromCapture: "Hide Island in screenshots and recordings",
+        hideFromCaptureHelp: "Others do not see it when you share your screen. Turn this off to take screenshots of it yourself.",
+        moreSettings: "More settings: Orca Settings → Plugins → Island for Orca → ⋯ → Details",
+        pickInOrca: "Pick in Orca ↗", typeSomethingElse: "Type something else",
+        answerOff: "Turn on “Answer directly in Island” in ⚙ to answer here",
+        openGear: "Open ⚙", orcaOnly: "You can answer this kind of question only in Orca", send: "Send",
+        sending: "Sending…", openingOrca: "Opening Orca…", handledElsewhere: "Handled elsewhere",
+        noAgents: "No active agents", groupByProject: "Group by project", groupByBot: "Group by bot", snooze30Menu: "Snooze for 30 minutes"
+    )
+
+    static let zh = Strings(
+        code: "zh",
+        listSeparator: "，",
+        states: ["needs_you": "需要你", "failed": "失败", "done": "完成", "interrupted": "已中断", "working": "运行中"],
+        needsYouCount: { "\($0) 个问题在等你" },
+        failedCount: { "\($0) 个任务失败" },
+        doneCount: { "\($0) 个任务完成" },
+        workingCount: { "\($0) 个任务运行中" },
+        replied: { "\($0) 回复了" },
+        waiting: { "等待 \($0)" },
+        moreNew: { "另有 \($0) 条新消息" },
+        view: "查看", new: "新", collapse: "收起", recommended: "推荐", openOrca: "打开 Orca", undo: "撤销",
+        sources: ["terminal": "终端会话", "bot": "Bot", "orca": "Orca"],
+        hide30: "隐藏 30 分钟", remove: "移除",
+        byProject: "项目", byBot: "Bot", turnOff: "关闭 Island", settings: "设置",
+        offHour: "关 1 小时", offMorning: "关到明早 8 点", offForever: "一直关",
+        markAllRead: "全部已读",
+        clearFinished: { "清空已完成 (\($0))" },
+        snooze30: "暂停 30 分钟",
+        answerInIsland: "允许在 Island 中直接回答",
+        answerInIslandOn: "在 Island 里回答终端中 Claude Code 的提示。关闭时不读取、不输入任何终端。",
+        answerNeedsAccess: "需要先在 Orca 里授予终端读写权限。",
+        answerWarning: "开启后，Island 可以向你的终端输入",
+        confirmOn: "确认开启", cancel: "取消",
+        hideFromCapture: "截图和录屏时隐藏 Island",
+        hideFromCaptureHelp: "共享屏幕时别人看不到；关闭后你自己才能截图",
+        moreSettings: "其他设置：Orca 设置 → 插件 → Island for Orca → ⋯ → 详情",
+        pickInOrca: "去 Orca 选 ↗", typeSomethingElse: "输入其他想法",
+        answerOff: "在 ⚙ 里打开「允许在 Island 中直接回答」后可直接回答，开启后显示选项",
+        openGear: "打开 ⚙", orcaOnly: "这类问题只能在 Orca 里回答", send: "发送",
+        sending: "发送中…", openingOrca: "正在打开 Orca…", handledElsewhere: "已在别处处理",
+        noAgents: "没有活动的 agent", groupByProject: "按项目分组", groupByBot: "按 Bot 分组", snooze30Menu: "暂停提醒 30 分钟"
+    )
 }
 
 // MARK: - Row models and text measurement (built off the main thread)
@@ -146,19 +263,19 @@ final class Builder {
     private let q = DispatchQueue(label: "island.build", qos: .userInteractive)
     private var heights: [String: CGFloat] = [:]
 
-    func lines(items: [String: Item], groups: [IslandGroup], done: @escaping ([LineVM]) -> Void) {
-        q.async { let l = Builder.lines(items, groups); DispatchQueue.main.async { done(l) } }
+    func lines(items: [String: Item], groups: [IslandGroup], t: Strings, done: @escaping ([LineVM]) -> Void) {
+        q.async { let l = Builder.lines(items, groups, t); DispatchQueue.main.async { done(l) } }
     }
-    func layout(_ d: Detail, done: @escaping (DetailLayout) -> Void) {
-        q.async { let l = self.measure(d); DispatchQueue.main.async { done(l) } }
+    func layout(_ d: Detail, t: Strings, done: @escaping (DetailLayout) -> Void) {
+        q.async { let l = self.measure(d, t); DispatchQueue.main.async { done(l) } }
     }
-    private static func row(_ it: Item) -> LineVM {
+    private static func row(_ it: Item, _ t: Strings) -> LineVM {
         let detail = it.state == "working" ? "" : (it.detail ?? "")
         let h: CGFloat = 12 + 18 + (it.sub.isEmpty ? 0 : 16) + (detail.isEmpty ? 0 : 16) + 4
-        return LineVM(id: "r:" + it.id, height: h, kind: .row(RowVM(id: it.id, state: it.state, title: it.reply ? "\(it.title) 回复了" : it.title, sub: it.sub, detail: detail,
-            status: "\(label(it.state)) \(ago(it.state == "working" ? it.startedAt : it.stateSince))", jump: it.jump, source: it.source, isNew: it.isNew, unread: it.unread, height: h)))
+        return LineVM(id: "r:" + it.id, height: h, kind: .row(RowVM(id: it.id, state: it.state, title: it.reply ? t.replied(it.title) : it.title, sub: it.sub, detail: detail,
+            status: "\(t.label(it.state)) \(ago(it.state == "working" ? it.startedAt : it.stateSince))", jump: it.jump, source: it.source, isNew: it.isNew, unread: it.unread, height: h)))
     }
-    private static func lines(_ items: [String: Item], _ groups: [IslandGroup]) -> [LineVM] {
+    private static func lines(_ items: [String: Item], _ groups: [IslandGroup], _ t: Strings) -> [LineVM] {
         var out: [LineVM] = [], known = Set<String>()
         for g in groups {
             // Counted from the rows still here: a row removed locally (×, 清空已完成) must not leave
@@ -173,10 +290,10 @@ final class Builder {
                 let rows = s.ids.compactMap { items[$0] }
                 if g.collapsed || rows.isEmpty { continue }
                 if let n = s.name { out.append(LineVM(id: "s:\(g.key)/\(n)", height: 18, kind: .section(n))) }
-                out += rows.map(row)
+                out += rows.map { row($0, t) }
             }
         }
-        return out + sorted(Array(items.values)).filter { !known.contains($0.id) }.map(row)
+        return out + sorted(Array(items.values)).filter { !known.contains($0.id) }.map { row($0, t) }
     }
     private func height(_ s: String, _ size: CGFloat, _ weight: NSFont.Weight, _ width: CGFloat) -> CGFloat {
         let key = "\(size)|\(weight.rawValue)|\(width)|\(s)"
@@ -186,12 +303,12 @@ final class Builder {
         heights[key] = ceil(r.height)
         return ceil(r.height)
     }
-    private func measure(_ d: Detail) -> DetailLayout {
+    private func measure(_ d: Detail, _ t: Strings) -> DetailLayout {
         var l = DetailLayout()
         l.title = min(38, max(18, height(d.title, 13, .semibold, 340) + 1))
         l.question = d.question.isEmpty ? 0 : min(190, height(d.question, 12, .regular, 412) + 4)
         l.askTitles = d.asks.enumerated().map { (i, a) in min(52, height(d.asks.count > 1 ? "\(i + 1). \(a.question)" : a.question, 12, .semibold, 400) + 3) }
-        l.asks = d.asks.map { $0.options.map { o in min(48, height(o.label + (o.recommended ? "  推荐" : ""), 12, .medium, 370) + 13) } }
+        l.asks = d.asks.map { $0.options.map { o in min(48, height(o.label + (o.recommended ? "  " + t.recommended : ""), 12, .medium, 370) + 13) } }
         l.options = d.options.map { min(62, height(d.answerable ? "\($0.n). \($0.label)" : $0.label, 12, .medium, 392) + 13) }
         // Explained, never silently missing: Orca-only questions and the switched-off case show a greyed input.
         l.input = d.answerable && d.textOption != nil ? 62 : (d.inputKind == "orca" || d.inputKind == "off") ? 58 : 0
@@ -220,6 +337,7 @@ struct Detail: Equatable {
 }
 
 final class Model: ObservableObject {
+    @Published var t = Strings.pick(nil)
     @Published var mode: Mode = .hidden
     @Published var contentMode: Mode = .hidden
     @Published var items: [String: Item] = [:]
@@ -230,6 +348,8 @@ final class Model: ObservableObject {
     /// The "while off / away" summary: a title line, one line per kind, and the rows it is about.
     @Published var sumTitle = ""
     @Published var sumLines: [String] = []
+    /// The last line counts questions that waited before the summary's span: drawn dimmer.
+    @Published var sumOlder = false
     var sumIds: [String] = []
     @Published var detail = Detail()
     @Published var status = ""
@@ -270,16 +390,6 @@ final class Model: ObservableObject {
 }
 
 let FINISHED: Set<String> = ["done", "failed", "interrupted"]
-/// A bare count spelled out, for tooltips: "8 个问题在等你".
-func countNoun(_ state: String, _ n: Int) -> String {
-    switch state {
-    case "needs_you": return "\(n) 个问题在等你"
-    case "failed": return "\(n) 个任务失败"
-    case "done", "interrupted": return "\(n) 个任务完成"
-    case "working": return "\(n) 个任务运行中"
-    default: return "\(n)"
-    }
-}
 
 /// Demo recording only (off-screen): every animation and the steps between them run this many
 /// times slower, so frames drawn at a slower pace land exactly where they belong. Always 1 on screen.
@@ -382,9 +492,9 @@ struct IslandView: View {
                 case .peek: peekView.frame(width: geo.size(.peek, m).width).transition(fade)
                 default: EmptyView()
                 }
-                mounted(.list) { ListView(lines: m.lines, groupMode: m.groupMode, selectedId: m.selectedId, viewport: geo.listHeight(m) - geo.barH - 68, finished: m.finished, toast: m.toast, toastUndo: m.toastUndo, powerMenu: m.powerMenu, hover: m.rowHover, act: act).equatable() }
-                mounted(.settings) { SettingsView(allow: m.allowAnswer, granted: m.answerGranted, confirming: m.confirmAnswer, hide: m.hideFromCapture, act: act) }
-                mounted(.detail) { DetailView(d: m.detail, lay: m.lay, state: m.items[m.detail.id]?.state ?? "working", status: m.status, sending: m.sending, draft: $m.draft, act: act).equatable() }
+                mounted(.list) { ListView(t: m.t, lines: m.lines, groupMode: m.groupMode, selectedId: m.selectedId, viewport: geo.listHeight(m) - geo.barH - 68, finished: m.finished, toast: m.toast, toastUndo: m.toastUndo, powerMenu: m.powerMenu, hover: m.rowHover, act: act).equatable() }
+                mounted(.settings) { SettingsView(t: m.t, allow: m.allowAnswer, granted: m.answerGranted, confirming: m.confirmAnswer, hide: m.hideFromCapture, act: act) }
+                mounted(.detail) { DetailView(t: m.t, d: m.detail, lay: m.lay, state: m.items[m.detail.id]?.state ?? "working", status: m.status, sending: m.sending, draft: $m.draft, act: act).equatable() }
             }
             .clipShape(IslandShape(width: size.width, height: size.height, radius: r, squareTop: geo.notch))
         }
@@ -408,7 +518,7 @@ struct IslandView: View {
         HStack {
             Text("Island for Orca").font(.system(size: 11, weight: .semibold)).dim(0.6)
             Spacer()
-            Text("收起").font(.system(size: 11)).dim(0.6)
+            Text(m.t.collapse).font(.system(size: 11)).dim(0.6)
         }
         .padding(.horizontal, 18).frame(height: geo.barH).contentShape(Rectangle()).onTapGesture { act("pill", ["screen": screen]) }
     }
@@ -433,16 +543,16 @@ struct IslandView: View {
             } else if let t = t {
                 icon(t.state, t.id, size: 12)
                 Text("\(n)").font(.system(size: 12, weight: .bold)).monospacedDigit().foregroundColor(stateColor(t.state))
-                    .contentTransition(.numericText(value: Double(n))).scaleEffect(m.bump ? 1.45 : 1).help(countNoun(t.state, n))
+                    .contentTransition(.numericText(value: Double(n))).scaleEffect(m.bump ? 1.45 : 1).help(m.t.countNoun(t.state, n))
                 Spacer(minLength: geo.notchW)
                 if !geo.notch {
                     Text(t.title).font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.tail)
                         .matchedGeometryEffect(id: "title-\(t.id)", in: ns, properties: .position, isSource: true)
                     if !t.group.isEmpty && !t.title.hasPrefix(t.group) { Text(t.group).font(.system(size: 10)).dim().lineLimit(1).fixedSize() }
                 }
-                Text(t.state == "working" ? ago(t.startedAt) : t.state == "needs_you" ? "等待 \(ago(t.stateSince))" : ago(t.stateSince))
+                Text(t.state == "working" ? ago(t.startedAt) : t.state == "needs_you" ? m.t.waiting(ago(t.stateSince)) : ago(t.stateSince))
                     .font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundColor(.white.opacity(0.85)).fixedSize()
-                if working > 0 && t.state != "working" { Text("◌\(working)").font(.system(size: 11)).monospacedDigit().dim().fixedSize().help(countNoun("working", working)) }
+                if working > 0 && t.state != "working" { Text("◌\(working)").font(.system(size: 11)).monospacedDigit().dim().fixedSize().help(m.t.countNoun("working", working)) }
                 if !m.awayBadge.isEmpty { Text(m.awayBadge).font(.system(size: 9, weight: .bold)).padding(.horizontal, 5).padding(.vertical, 1).background(Capsule().fill(Color.orange)).help(m.awayBadge).fixedSize() }
             }
         }
@@ -469,12 +579,12 @@ struct IslandView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(m.sumTitle).font(.system(size: 11, weight: .semibold)).dim(0.65).lineLimit(1)
                         ForEach(Array(m.sumLines.enumerated()), id: \.offset) { k, l in
-                            Text(l).font(.system(size: k == 0 ? 12.5 : 11.5, weight: k == 0 ? .semibold : .regular)).foregroundColor(.white.opacity(l.hasPrefix("另有") ? 0.55 : 0.95)).lineLimit(1).truncationMode(.tail)
+                            Text(l).font(.system(size: k == 0 ? 12.5 : 11.5, weight: k == 0 ? .semibold : .regular)).foregroundColor(.white.opacity(m.sumOlder && k == m.sumLines.count - 1 ? 0.55 : 0.95)).lineLimit(1).truncationMode(.tail)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                    Text("查看").font(.system(size: 11, weight: .semibold)).foregroundColor(.orange)
+                    Text(m.t.view).font(.system(size: 11, weight: .semibold)).foregroundColor(.orange)
                 } else {
-                    Text(m.peekText.isEmpty ? "另有 \(m.peekMore) 条新消息" : m.peekText).font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity)
+                    Text(m.peekText.isEmpty ? m.t.moreNew(m.peekMore) : m.peekText).font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity)
                 }
             }
         }
@@ -486,20 +596,20 @@ struct IslandView: View {
 // MARK: - Open views (equatable: a mode or pill change does not touch them)
 
 struct RowView: View, Equatable {
-    let r: RowVM, selected: Bool
+    let t: Strings, r: RowVM, selected: Bool
     @ObservedObject var hover: RowHover
     let act: (String, [String: Any]) -> Void
-    static func == (a: RowView, b: RowView) -> Bool { a.r == b.r && a.selected == b.selected }
+    static func == (a: RowView, b: RowView) -> Bool { a.t == b.t && a.r == b.r && a.selected == b.selected }
     var on: Bool { hover.id == r.id }
     var body: some View {
         HStack(spacing: 8) {
             Text(SYMBOL[r.state] ?? "•").font(.system(size: 14, weight: .bold)).foregroundColor(stateColor(r.state)).frame(width: 18)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 5) {
-                    if r.isNew { Text("新").font(.system(size: 9, weight: .bold)).padding(.horizontal, 4).background(Capsule().fill(Color.orange)) }
+                    if r.isNew { Text(t.new).font(.system(size: 9, weight: .bold)).padding(.horizontal, 4).background(Capsule().fill(Color.orange)) }
                     if let g = ["terminal": "terminal", "bot": "person.crop.circle", "orca": "square.stack.3d.up"][r.source] {
                         Image(systemName: g).font(.system(size: 10, weight: .semibold)).foregroundColor(.white.opacity(0.55))
-                            .help(["terminal": "终端会话", "bot": "Bot", "orca": "Orca"][r.source] ?? "")
+                            .help(t.sources[r.source] ?? "")
                     }
                     Text(r.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
                 }.frame(height: 18)
@@ -511,7 +621,7 @@ struct RowView: View, Equatable {
                 .opacity(on || selected ? 1 : 0).help(r.jump).onTapGesture { act("jump", ["id": r.id]) }
             if r.state != "working" {
                 Text("×").font(.system(size: 14)).dim(0.5).frame(width: 16, height: 26).contentShape(Rectangle()).onTapGesture { act("dismiss", ["id": r.id]) }
-                    .help(r.state == "needs_you" ? "隐藏 30 分钟" : "移除")
+                    .help(r.state == "needs_you" ? t.hide30 : t.remove)
             }
         }
         .padding(.horizontal, 8).frame(height: r.height - 4)
@@ -543,29 +653,30 @@ struct HeaderIcon: View {
 final class RowHover: ObservableObject { @Published var id: String? }
 
 struct ListView: View, Equatable {
+    let t: Strings
     let lines: [LineVM], groupMode: String, selectedId: String?, viewport: CGFloat
     let finished: Int, toast: String, toastUndo: Bool, powerMenu: Bool
     let hover: RowHover
     let act: (String, [String: Any]) -> Void
-    static func == (a: ListView, b: ListView) -> Bool { a.lines == b.lines && a.groupMode == b.groupMode && a.selectedId == b.selectedId && a.viewport == b.viewport && a.finished == b.finished && a.toast == b.toast && a.toastUndo == b.toastUndo && a.powerMenu == b.powerMenu }
+    static func == (a: ListView, b: ListView) -> Bool { a.t == b.t && a.lines == b.lines && a.groupMode == b.groupMode && a.selectedId == b.selectedId && a.viewport == b.viewport && a.finished == b.finished && a.toast == b.toast && a.toastUndo == b.toastUndo && a.powerMenu == b.powerMenu }
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                ForEach([("项目", "project"), ("Bot", "bot")], id: \.1) { name, k in
+                ForEach([(t.byProject, "project"), (t.byBot, "bot")], id: \.1) { name, k in
                     Text(name).font(.system(size: 11, weight: groupMode == k ? .semibold : .regular)).frame(width: 58, height: 22)
                         .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(groupMode == k ? 0.22 : 0.06)))
                         .contentShape(Rectangle()).onTapGesture { act("set_mode", ["mode": k]) }
                 }
                 Spacer()
-                HeaderIcon(symbol: "power", help: "关闭 Island", on: powerMenu) { act("power_menu", [:]) }
-                HeaderIcon(symbol: "gearshape", help: "设置") { act("settings", [:]) }
+                HeaderIcon(symbol: "power", help: t.turnOff, on: powerMenu) { act("power_menu", [:]) }
+                HeaderIcon(symbol: "gearshape", help: t.settings) { act("settings", [:]) }
             }.padding(.horizontal, 14).frame(height: 28, alignment: .top)
             if powerMenu {
                 HStack(spacing: 6) {
-                    Text("关闭 Island").font(.system(size: 11)).dim(0.6)
+                    Text(t.turnOff).font(.system(size: 11)).dim(0.6)
                     Spacer()
-                    ForEach([("关 1 小时", "hour"), ("关到明早 8 点", "morning"), ("一直关", "forever")], id: \.1) { t, c in
-                        Text(t).font(.system(size: 11, weight: .medium)).padding(.horizontal, 9).frame(height: 24)
+                    ForEach([(t.offHour, "hour"), (t.offMorning, "morning"), (t.offForever, "forever")], id: \.1) { label, c in
+                        Text(label).font(.system(size: 11, weight: .medium)).padding(.horizontal, 9).frame(height: 24)
                             .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(0.12)))
                             .contentShape(Rectangle()).onTapGesture { act("power_off", ["choice": c]) }
                     }
@@ -580,9 +691,9 @@ struct ListView: View, Equatable {
             }
             ZStack {
                 HStack(spacing: 0) {
-                    ForEach([("全部已读", "mark_all_read"), ("清空已完成 (\(finished))", "clear_finished"), ("暂停 30 分钟", "snooze"), ("打开 Orca", "open_orca")], id: \.1) { t, a in
+                    ForEach([(t.markAllRead, "mark_all_read"), (t.clearFinished(finished), "clear_finished"), (t.snooze30, "snooze"), (t.openOrca, "open_orca")], id: \.1) { label, a in
                         let off = a == "clear_finished" && finished == 0
-                        Text(t).font(.system(size: 11, weight: .medium)).dim(off ? 0.3 : 0.75).lineLimit(1).frame(maxWidth: .infinity, minHeight: 28)
+                        Text(label).font(.system(size: 11, weight: .medium)).dim(off ? 0.3 : 0.75).lineLimit(1).frame(maxWidth: .infinity, minHeight: 28)
                             .contentShape(Rectangle()).onTapGesture { if !off { act(a, [:]) } }
                     }
                 }.opacity(toast.isEmpty ? 1 : 0)
@@ -590,7 +701,7 @@ struct ListView: View, Equatable {
                     HStack(spacing: 12) {
                         Text(toast).font(.system(size: 11, weight: .medium)).dim(0.9).lineLimit(1)
                         if toastUndo {
-                            Text("撤销").font(.system(size: 11, weight: .semibold)).foregroundColor(.orange).padding(.horizontal, 10).frame(height: 24)
+                            Text(t.undo).font(.system(size: 11, weight: .semibold)).foregroundColor(.orange).padding(.horizontal, 10).frame(height: 24)
                                 .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(0.1)))
                                 .contentShape(Rectangle()).onTapGesture { act("undo", [:]) }
                         }
@@ -601,7 +712,7 @@ struct ListView: View, Equatable {
     }
     @ViewBuilder func line(_ l: LineVM) -> some View {
         switch l.kind {
-        case .row(let r): RowView(r: r, selected: selectedId == r.id, hover: hover, act: act).equatable()
+        case .row(let r): RowView(t: t, r: r, selected: selectedId == r.id, hover: hover, act: act).equatable()
             .transition(.asymmetric(insertion: .opacity, removal: .opacity.combined(with: .offset(x: 24))))
         case .section(let n): Text(n).font(.system(size: 10.5)).dim(0.5).lineLimit(1).padding(.leading, 16).frame(height: l.height, alignment: .center).transition(.opacity)
         case .group(let name, let key, let collapsed, let counts):
@@ -610,7 +721,7 @@ struct ListView: View, Equatable {
                 Text(name).font(.system(size: 11.5, weight: .bold)).dim(0.85).lineLimit(1)
                 Spacer()
                 ForEach(counts) { c in
-                    Text("\(c.symbol)\(c.n)").font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundColor(stateColor(c.id)).contentTransition(.numericText(value: Double(c.n))).help(countNoun(c.id, c.n))
+                    Text("\(c.symbol)\(c.n)").font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundColor(stateColor(c.id)).contentTransition(.numericText(value: Double(c.n))).help(t.countNoun(c.id, c.n))
                 }
             }.padding(.horizontal, 6).frame(height: l.height).contentShape(Rectangle())
                 .onTapGesture { act("toggle_group", ["key": key, "collapsed": !collapsed]) }.transition(.opacity)
@@ -619,19 +730,20 @@ struct ListView: View, Equatable {
 }
 
 struct SettingsView: View {
+    let t: Strings
     let allow: Bool, granted: Bool, confirming: Bool, hide: Bool
     let act: (String, [String: Any]) -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text("‹").font(.system(size: 20, weight: .semibold)).frame(width: 24, height: 24).contentShape(Rectangle()).onTapGesture { act("back", [:]) }
-                Text("设置").font(.system(size: 13, weight: .semibold))
+                Text(t.settings).font(.system(size: 13, weight: .semibold))
                 Spacer()
             }
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("允许在 Island 中直接回答").font(.system(size: 12.5, weight: .semibold))
-                    Text(granted ? "在 Island 里回答终端中 Claude Code 的提示。关闭时不读取、不输入任何终端。" : "需要先在 Orca 里授予终端读写权限。")
+                    Text(t.answerInIsland).font(.system(size: 12.5, weight: .semibold))
+                    Text(granted ? t.answerInIslandOn : t.answerNeedsAccess)
                         .font(.system(size: 11)).dim(0.65).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 12)
@@ -642,12 +754,12 @@ struct SettingsView: View {
             }
             if confirming {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("开启后，Island 可以向你的终端输入").font(.system(size: 12, weight: .semibold)).foregroundColor(.orange)
+                    Text(t.answerWarning).font(.system(size: 12, weight: .semibold)).foregroundColor(.orange)
                     HStack(spacing: 8) {
-                        Text("确认开启").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 28)
+                        Text(t.confirmOn).font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 28)
                             .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.9))).contentShape(Rectangle())
                             .onTapGesture { act("confirm_answer", [:]) }
-                        Text("取消").font(.system(size: 12)).frame(maxWidth: .infinity, minHeight: 28)
+                        Text(t.cancel).font(.system(size: 12)).frame(maxWidth: .infinity, minHeight: 28)
                             .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.1))).contentShape(Rectangle())
                             .onTapGesture { act("cancel_answer", [:]) }
                     }
@@ -655,8 +767,8 @@ struct SettingsView: View {
             }
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("截图和录屏时隐藏 Island").font(.system(size: 12.5, weight: .semibold))
-                    Text("共享屏幕时别人看不到；关闭后你自己才能截图").font(.system(size: 11)).dim(0.65).fixedSize(horizontal: false, vertical: true)
+                    Text(t.hideFromCapture).font(.system(size: 12.5, weight: .semibold))
+                    Text(t.hideFromCaptureHelp).font(.system(size: 11)).dim(0.65).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 12)
                 Capsule().fill(hide ? Color.orange : Color.white.opacity(0.2)).frame(width: 36, height: 20)
@@ -664,16 +776,17 @@ struct SettingsView: View {
                     .onTapGesture { act("toggle_capture", [:]) }
             }
             Spacer(minLength: 0)
-            Text("其他设置：Orca 设置 → 插件 → Island for Orca → ⋯ → 详情").font(.system(size: 10.5)).dim(0.5)
+            Text(t.moreSettings).font(.system(size: 10.5)).dim(0.5)
         }.padding(.horizontal, 14).padding(.bottom, 12)
     }
 }
 
 struct DetailView: View, Equatable {
+    let t: Strings
     let d: Detail, lay: DetailLayout, state: String, status: String, sending: Bool, draft: Binding<String>
     let act: (String, [String: Any]) -> Void
     static func == (a: DetailView, b: DetailView) -> Bool {
-        a.d == b.d && a.lay == b.lay && a.state == b.state && a.status == b.status && a.sending == b.sending && a.draft.wrappedValue == b.draft.wrappedValue
+        a.t == b.t && a.d == b.d && a.lay == b.lay && a.state == b.state && a.status == b.status && a.sending == b.sending && a.draft.wrappedValue == b.draft.wrappedValue
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -699,9 +812,9 @@ struct DetailView: View, Equatable {
                 ForEach(Array(a.options.enumerated()), id: \.offset) { oi, o in
                     HStack(spacing: 6) {
                         Text(o.label).font(.system(size: 12, weight: .medium)).lineLimit(2)
-                        if o.recommended { Text("推荐").font(.system(size: 9.5, weight: .bold)).padding(.horizontal, 5).padding(.vertical, 1).background(Capsule().fill(Color.orange.opacity(0.85))) }
+                        if o.recommended { Text(t.recommended).font(.system(size: 9.5, weight: .bold)).padding(.horizontal, 5).padding(.vertical, 1).background(Capsule().fill(Color.orange.opacity(0.85))) }
                         Spacer(minLength: 4)
-                        Text("去 Orca 选 ↗").font(.system(size: 10.5)).dim(0.55)
+                        Text(t.pickInOrca).font(.system(size: 10.5)).dim(0.55)
                     }
                     .padding(.horizontal, 10).frame(height: lay.asks[safe: qi]?[safe: oi] ?? 30)
                     .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.09)))
@@ -719,24 +832,24 @@ struct DetailView: View, Equatable {
             }
             if lay.input > 0, !d.answerable {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("输入其他想法").font(.system(size: 12)).dim(0.3).padding(.horizontal, 8).padding(.vertical, 6)
+                    Text(t.typeSomethingElse).font(.system(size: 12)).dim(0.3).padding(.horizontal, 8).padding(.vertical, 6)
                         .frame(maxWidth: .infinity, alignment: .leading).background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.05)))
                     if d.inputKind == "off" {
                         HStack(spacing: 2) {
-                            Text("在 ⚙ 里打开「允许在 Island 中直接回答」后可直接回答，开启后显示选项").font(.system(size: 11)).dim(0.65)
-                            Text("打开 ⚙").font(.system(size: 11, weight: .semibold)).foregroundColor(.orange).underline().contentShape(Rectangle())
+                            Text(t.answerOff).font(.system(size: 11)).dim(0.65)
+                            Text(t.openGear).font(.system(size: 11, weight: .semibold)).foregroundColor(.orange).underline().contentShape(Rectangle())
                                 .onTapGesture { act("settings", [:]) }
                         }.lineLimit(1).minimumScaleFactor(0.85)
                     } else {
-                        Text("这类问题只能在 Orca 里回答").font(.system(size: 11)).dim(0.65)
+                        Text(t.orcaOnly).font(.system(size: 11)).dim(0.65)
                     }
                 }.frame(height: lay.input, alignment: .top)
             }
             if lay.input > 0, d.answerable, let n = d.textOption {
                 HStack(alignment: .bottom, spacing: 6) {
-                    TextField("输入其他想法", text: draft, axis: .vertical).lineLimit(3).textFieldStyle(.plain).font(.system(size: 12))
+                    TextField(t.typeSomethingElse, text: draft, axis: .vertical).lineLimit(3).textFieldStyle(.plain).font(.system(size: 12))
                         .padding(8).frame(height: lay.input, alignment: .topLeading).background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.1)))
-                    Text("发送").font(.system(size: 12, weight: .semibold)).padding(.horizontal, 10).padding(.vertical, 7)
+                    Text(t.send).font(.system(size: 12, weight: .semibold)).padding(.horizontal, 10).padding(.vertical, 7)
                         .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(draft.wrappedValue.isEmpty || sending ? 0.3 : 0.9)))
                         .onTapGesture { if !draft.wrappedValue.isEmpty && !sending { act("answer", ["id": d.id, "option": n, "signature": d.signature, "text": draft.wrappedValue]) } }
                 }.frame(height: lay.input)
@@ -883,7 +996,7 @@ final class Island: NSObject, NSMenuDelegate {
         guard !warmed else { return }
         warmed = true
         var d = Detail()
-        d.title = "Island for Orca"; d.source = "·"; d.question = "·"; d.note = "·"; d.primary = "打开 Orca"
+        d.title = "Island for Orca"; d.source = "·"; d.question = "·"; d.note = "·"; d.primary = model.t.openOrca
         setDetail(d)
     }
 
@@ -895,7 +1008,7 @@ final class Island: NSObject, NSMenuDelegate {
             buildQueued = false
             buildSeq += 1
             let seq = buildSeq
-            builder.lines(items: model.items, groups: model.groups) { [self] l in
+            builder.lines(items: model.items, groups: model.groups, t: model.t) { [self] l in
                 guard seq == buildSeq, l != model.lines else { return }
                 // Animated only where it can be seen; a hidden list just takes the new rows.
                 withAnimation(isOpen && !model.reduceMotion ? Motion.expand : nil) {
@@ -910,7 +1023,7 @@ final class Island: NSObject, NSMenuDelegate {
     func setDetail(_ d: Detail, then: (() -> Void)? = nil) {
         detailSeq += 1
         let seq = detailSeq
-        builder.layout(d) { [self] l in
+        builder.layout(d, t: model.t) { [self] l in
             guard seq == detailSeq else { return }
             withAnimation(model.mode == .detail && !model.reduceMotion ? Motion.expand : nil) { model.detail = d; model.lay = l }
             then?()
@@ -996,11 +1109,11 @@ final class Island: NSObject, NSMenuDelegate {
     private var awayShownAt: Date?
     /// Waits for ~2 s after unlock and the first mouse move or key, then shows it until hovered or 20 s.
     /// The structured summary that came with the text (title, lines, new rows, badge).
-    var pendingSum: (String, [String], [String], String)?
+    var pendingSum: (String, [String], [String], String, Bool)?
     func queueAway(_ text: String) {
         awayText = text; awayAt = Date()
         let sum = pendingSum; pendingSum = nil
-        model.sumTitle = sum?.0 ?? ""; model.sumLines = sum?.1 ?? []; model.sumIds = sum?.2 ?? []
+        model.sumTitle = sum?.0 ?? ""; model.sumLines = sum?.1 ?? []; model.sumIds = sum?.2 ?? []; model.sumOlder = sum?.4 ?? false
         model.awayBadge = sum?.3 ?? text
         awayTimer?.invalidate(); if let w = awayWatch { NSEvent.removeMonitor(w); awayWatch = nil }
         if OFFSCREEN && config["debugAwayNow"] as? Bool == true { showAway(); return }
@@ -1125,12 +1238,12 @@ final class Island: NSObject, NSMenuDelegate {
             setDetail(x) { [weak self] in if let s = self, s.isOpen, s.model.detail.id == id { s.go(.detail); s.navKeys(true) } }
             emit(["type": "clicked", "action": "open", "id": id])
         case "answer":
-            model.sending = true; model.status = "发送中…"
+            model.sending = true; model.status = model.t.sending
             releaseKey()
             emit(["type": "clicked", "action": "answer"].merging(d) { $1 })
         case "pick":
             activateOrca()
-            model.status = "正在打开 Orca…"
+            model.status = model.t.openingOrca
             emit(["type": "clicked", "action": "pick"].merging(d) { $1 })
         case "jump":
             activateOrca()
@@ -1245,33 +1358,35 @@ final class Island: NSObject, NSMenuDelegate {
         button.attributedTitle = NSAttributedString(string: parts.isEmpty ? "◇" : parts.joined(separator: " "), attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
             .foregroundColor: list.first.map { $0.state == "working" ? NSColor.labelColor : tint($0.state) } ?? NSColor.labelColor])
-        button.toolTip = [c["needs_you"].map { countNoun("needs_you", $0) }, c["failed"].map { countNoun("failed", $0) }, done > 0 ? countNoun("done", done) : nil, c["working"].map { countNoun("working", $0) }].compactMap { $0 }.joined(separator: "，")
+        let t = model.t
+        button.toolTip = [c["needs_you"].map { t.countNoun("needs_you", $0) }, c["failed"].map { t.countNoun("failed", $0) }, done > 0 ? t.countNoun("done", done) : nil, c["working"].map { t.countNoun("working", $0) }].compactMap { $0 }.joined(separator: t.listSeparator)
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        if model.items.isEmpty { menu.addItem(withTitle: "没有活动的 agent", action: nil, keyEquivalent: "").isEnabled = false }
+        let t = model.t
+        if model.items.isEmpty { menu.addItem(withTitle: t.noAgents, action: nil, keyEquivalent: "").isEnabled = false }
         for g in model.groups {
             let hd = NSMenuItem(title: g.name, action: nil, keyEquivalent: "")
             let at = NSMutableAttributedString(string: g.name + "   ", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .bold)])
             at.append(countsText(g.counts)); hd.attributedTitle = at; hd.isEnabled = false
             menu.addItem(hd)
             for it in g.sections.flatMap({ $0.ids }).compactMap({ model.items[$0] }) {
-                let mi = NSMenuItem(title: "\(SYMBOL[it.state] ?? "•") \(it.title) — \(label(it.state)) \(ago(it.state == "working" ? it.startedAt : it.stateSince))", action: #selector(menuAct(_:)), keyEquivalent: "")
+                let mi = NSMenuItem(title: "\(SYMBOL[it.state] ?? "•") \(it.title) — \(t.label(it.state)) \(ago(it.state == "working" ? it.startedAt : it.stateSince))", action: #selector(menuAct(_:)), keyEquivalent: "")
                 mi.target = self; mi.representedObject = ["jump", it.id]; mi.indentationLevel = 1; mi.toolTip = it.detail ?? it.sub
                 menu.addItem(mi)
             }
         }
         menu.addItem(.separator())
-        for (t, a, v) in [("按项目分组", "set_mode", "project"), ("按 Bot 分组", "set_mode", "bot"), ("全部已读", "mark_all_read", ""), ("暂停提醒 30 分钟", "snooze", ""), ("打开 Orca", "open_orca", "")] {
-            let mi = NSMenuItem(title: t, action: #selector(menuAct(_:)), keyEquivalent: "")
+        for (title, a, v) in [(t.groupByProject, "set_mode", "project"), (t.groupByBot, "set_mode", "bot"), (t.markAllRead, "mark_all_read", ""), (t.snooze30Menu, "snooze", ""), (t.openOrca, "open_orca", "")] {
+            let mi = NSMenuItem(title: title, action: #selector(menuAct(_:)), keyEquivalent: "")
             mi.target = self; mi.representedObject = [a, v]; mi.state = a == "set_mode" && model.groupMode == v ? .on : .off
             menu.addItem(mi)
         }
         menu.addItem(.separator())
-        let off = NSMenuItem(title: "关闭 Island", action: nil, keyEquivalent: ""); off.isEnabled = false
+        let off = NSMenuItem(title: t.turnOff, action: nil, keyEquivalent: ""); off.isEnabled = false
         menu.addItem(off)
-        for (t, c) in [("关 1 小时", "hour"), ("关到明早 8 点", "morning"), ("一直关", "forever")] {
-            let mi = NSMenuItem(title: t, action: #selector(menuAct(_:)), keyEquivalent: "")
+        for (title, c) in [(t.offHour, "hour"), (t.offMorning, "morning"), (t.offForever, "forever")] {
+            let mi = NSMenuItem(title: title, action: #selector(menuAct(_:)), keyEquivalent: "")
             mi.target = self; mi.representedObject = ["power_off", c]; mi.indentationLevel = 1
             menu.addItem(mi)
         }
@@ -1290,6 +1405,8 @@ final class Island: NSObject, NSMenuDelegate {
             if let o = m["orca"] as? [String: Any], let b = o["bundleId"] as? String { orcaBundleId = b }
             let before = displayMode
             if let c = m["config"] as? [String: Any] { for (k, v) in c { config[k] = v } }
+            let t = Strings.pick(config["locale"] as? String)
+            if t != model.t { model.t = t; rebuildLines() }
             withAnimation(Motion.expand) { model.allowAnswer = (config["allowAnswer"] as? Bool) ?? false; model.answerGranted = (config["answerGranted"] as? Bool) ?? false }
             if type == "hello" || before != displayMode { rebuild() }
             // Applies at once, without rebuilding the panels or restarting the helper.
@@ -1299,7 +1416,7 @@ final class Island: NSObject, NSMenuDelegate {
             registerHotkey()
             if type == "hello" { reportPresence(force: true) }
         case "upsert":
-            guard let d = m["item"] as? [String: Any], let it = parseItem(d) else { return }
+            guard let d = m["item"] as? [String: Any], let it = parseItem(d, model.t) else { return }
             let old = model.items[it.id]
             leaving.remove(it.id) // brought back (撤销 or a new event) before its turn to leave
             if old == it { return }
@@ -1314,7 +1431,7 @@ final class Island: NSObject, NSMenuDelegate {
             guard let id = m["id"] as? String, model.items[id] != nil, !leaving.contains(id) else { return }
             model.items[id] = nil
             rebuildLines()
-            if model.mode == .detail && model.detail.id == id && !model.sending { model.detail.answerable = false; model.detail.options = []; model.status = "已在别处处理" }
+            if model.mode == .detail && model.detail.id == id && !model.sending { model.detail.answerable = false; model.detail.options = []; model.status = model.t.handledElsewhere }
             if model.peek?.id == id { endPeek() }
             refresh()
         case "groups":
@@ -1326,7 +1443,7 @@ final class Island: NSObject, NSMenuDelegate {
             let ttl = (m["ttlMs"] as? Double) ?? 0
             if ttl > 0 {
                 if let t = m["title"] as? String, (m["id"] as? String ?? "").isEmpty {
-                    pendingSum = (t, (m["lines"] as? [String]) ?? [], (m["ids"] as? [String]) ?? [], (m["badge"] as? String) ?? "")
+                    pendingSum = (t, (m["lines"] as? [String]) ?? [], (m["ids"] as? [String]) ?? [], (m["badge"] as? String) ?? "", (m["older"] as? Bool) ?? false)
                 }
                 showPeek(id: m["id"] as? String, more: (m["more"] as? Int) ?? 0, text: (m["text"] as? String) ?? "", ttl: ttl)
             }
@@ -1336,7 +1453,7 @@ final class Island: NSObject, NSMenuDelegate {
             var x = Detail()
             x.id = id; x.title = (m["title"] as? String) ?? ""; x.source = (m["source"] as? String) ?? ""
             x.question = (m["question"] as? String) ?? ""; x.note = (m["note"] as? String) ?? ""
-            x.primary = (m["primary"] as? String) ?? "打开 Orca"; x.signature = (m["signature"] as? String) ?? ""
+            x.primary = (m["primary"] as? String) ?? model.t.openOrca; x.signature = (m["signature"] as? String) ?? ""
             x.inputKind = (m["inputKind"] as? String) ?? "none"
             x.asks = ((m["asks"] as? [[String: Any]]) ?? []).map { a in ((a["question"] as? String) ?? "", ((a["options"] as? [[String: Any]]) ?? []).map { (($0["label"] as? String) ?? "", ($0["recommended"] as? Bool) ?? false) }) }
             x.answerable = (m["answerable"] as? Bool) ?? false; x.textOption = m["textOption"] as? Int
@@ -1378,7 +1495,7 @@ final class Island: NSObject, NSMenuDelegate {
         case "debug_activate_other": NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared)
         case "debug_key": key(UInt32((m["key"] as? Int) ?? 0))
         case "debug_state":
-            emit(["type": "state", "mode": "\(model.mode)", "content": "\(model.contentMode)", "peek": model.peek?.id ?? "", "detail": model.detail.id, "status": model.status, "selected": model.selected, "awayBadge": model.awayBadge, "sumTitle": model.sumTitle, "sumLines": model.sumLines, "locked": sessionLocked(), "peekText": model.peekText, "sharing": screens.first.map { $0.panel.sharingType == .none ? "none" : "readOnly" } ?? "", "hover": model.hoverScreen,
+            emit(["type": "state", "lang": model.t.code, "mode": "\(model.mode)", "content": "\(model.contentMode)", "peek": model.peek?.id ?? "", "detail": model.detail.id, "status": model.status, "selected": model.selected, "awayBadge": model.awayBadge, "sumTitle": model.sumTitle, "sumLines": model.sumLines, "locked": sessionLocked(), "peekText": model.peekText, "sharing": screens.first.map { $0.panel.sharingType == .none ? "none" : "readOnly" } ?? "", "hover": model.hoverScreen,
                   "displayMode": displayMode, "items": model.items.count, "powerMenu": model.powerMenu, "hint": model.hint, "pillW": screens.first.map { $0.geo.size(.pill, model).width } ?? 0, "hintW": (model.hint as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold)]).width,
                   "lines": model.lines.map { l -> String in switch l.kind { case .row(let r): return "r:" + r.id; case .section(let n): return "s:" + n; case .group(let n, _, _, let c): return "g:" + n + "|" + c.map { "\($0.symbol)\($0.n)" }.joined() } }, "hotkey": hotKeys[1] != nil, "navKeys": hotKeys.keys.filter { $0 > 1 }.count, "statusItem": statusItem != nil,
                   "panels": screens.map { ["notch": $0.geo.notch, "visible": $0.panel.isVisible, "key": $0.panel.isKeyWindow, "canKey": $0.panel.canBecomeKey, "clickThrough": $0.panel.ignoresMouseEvents,

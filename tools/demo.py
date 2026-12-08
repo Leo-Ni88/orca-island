@@ -11,6 +11,7 @@ BIN = os.environ.get('ISLAND_HELPER', os.path.join(ROOT, 'helper', 'bin', 'islan
 DATA = json.load(open(os.path.join(ROOT, 'demo', 'demo-data.json')))
 NOW = 1_800_000_000_000  # fixed demo clock (ms)
 SLOW = float(os.environ.get('ISLAND_SLOW', '8'))  # demo recording: motion runs this much slower, frames keep pace
+LOCALE = os.environ.get('ISLAND_LOCALE', 'zh-CN')  # pinned, so media/ does not change with the machine's language
 
 
 class Helper:
@@ -19,7 +20,7 @@ class Helper:
         self.p = subprocess.Popen([BIN], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, text=True)
         self.msgs = []
         threading.Thread(target=lambda: [self.msgs.append(json.loads(l)) for l in self.p.stdout], daemon=True).start()
-        self.send({'type': 'hello', 'orca': {'bundleId': 'none'}, 'config': {'hotkey': False, 'answerGranted': True, 'allowAnswer': True, 'hideFromCapture': False}})
+        self.send({'type': 'hello', 'orca': {'bundleId': 'none'}, 'config': {'hotkey': False, 'answerGranted': True, 'allowAnswer': True, 'hideFromCapture': False, 'locale': LOCALE}})
         self.send({'type': 'demo_clock', 'now': NOW, 'slow': SLOW})
 
     def send(self, m):

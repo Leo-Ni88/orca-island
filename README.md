@@ -10,7 +10,7 @@ Community plugin, not made or endorsed by the Orca team.
 
 ![Peek, open the list, open a prompt, answer it, and the agent goes back to work](media/gifs/answer.gif)
 
-> The island's interface is in Chinese for now. The cover and these docs are language-neutral or bilingual. English UI is on the [roadmap](docs/roadmap.md).
+> The island follows the system language: English or Chinese, else English. The cover and these docs are language-neutral or bilingual.
 
 ## Features
 
@@ -178,7 +178,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), [docs/architecture.md](docs/architecture
 
 Island for Orca 是 [Orca](https://orca.dev) 的 macOS 插件。它在屏幕顶部显示一个刘海式的小岛：哪个 agent 在等你、哪个完成了、哪个失败了，一眼就能看到，并且能直接跳过去。
 
-社区插件，不是 Orca 团队制作，也未经其认可。界面目前只有中文；封面图与语言无关。
+社区插件，不是 Orca 团队制作，也未经其认可。界面跟随系统语言：中文或英文，其他语言显示英文。封面图与语言无关。
 
 ### 功能
 
