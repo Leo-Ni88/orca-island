@@ -8,6 +8,7 @@ import * as main from './worker'
 
 // Workers in tests never compile the helper.
 main.testDeps.helperBinary = ''
+main.testDeps.languages = ['zh-CN']
 import { PeekQueue } from './peek'
 import { jump, jumpTarget, type JumpHost } from './jump'
 import { buildGroups } from './directory'
@@ -437,7 +438,7 @@ afterEach(() => onExit.splice(0).forEach((f) => f()))
 const bin = resolve(import.meta.dirname, '../helper/bin/island-helper')
 test('real helper, off-screen: the list opens only on a click, one item per peek, focus only for the answer input', { skip: process.platform !== 'darwin' || !existsSync(bin) } as never, async () => {
   const msgs: HelperMsg[] = []
-  const b = new IslandBridge({ pluginDir: resolve(import.meta.dirname, '..'), kind: 'swift', bundleId: 'none', env: { ISLAND_OFFSCREEN: '1', ISLAND_LOCK_PATH: `/tmp/orca-island-test-${process.pid}-ui.lock` }, config: () => ({ hotkey: false }), log: () => {}, onMessage: (m) => msgs.push(m) })
+  const b = new IslandBridge({ pluginDir: resolve(import.meta.dirname, '..'), kind: 'swift', bundleId: 'none', env: { ISLAND_OFFSCREEN: '1', ISLAND_LOCK_PATH: `/tmp/orca-island-test-${process.pid}-ui.lock` }, config: () => ({ hotkey: false, locale: 'zh-CN' }), log: () => {}, onMessage: (m) => msgs.push(m) })
   const until = async (f: () => boolean) => {
     for (let i = 0; i < 300 && !f(); i++) await tick(20)
     assert.ok(f(), JSON.stringify(msgs.at(-1)))
@@ -570,7 +571,7 @@ test('real helper: hidden views draw nothing (no ghost of the list under a peek 
   // on the same machine holds whatever the fonts, the Swift version or the display scale.
   const shot = async (withList: boolean, n: number): Promise<{ w: number; h: number; px: Uint8Array }> => {
     const msgs: HelperMsg[] = []
-    const b = new IslandBridge({ pluginDir: resolve(import.meta.dirname, '..'), kind: 'swift', bundleId: 'none', env: { ISLAND_OFFSCREEN: '1', ISLAND_LOCK_PATH: `/tmp/orca-island-test-${process.pid}-ghost${n}.lock` }, config: () => ({ hotkey: false }), log: () => {}, onMessage: (m) => msgs.push(m) })
+    const b = new IslandBridge({ pluginDir: resolve(import.meta.dirname, '..'), kind: 'swift', bundleId: 'none', env: { ISLAND_OFFSCREEN: '1', ISLAND_LOCK_PATH: `/tmp/orca-island-test-${process.pid}-ghost${n}.lock` }, config: () => ({ hotkey: false, locale: 'zh-CN' }), log: () => {}, onMessage: (m) => msgs.push(m) })
     onExit.push(() => b.stop())
     b.start()
     for (let i = 0; i < 300 && !msgs.some((m) => m.type === 'ready'); i++) await tick(20)
@@ -610,7 +611,7 @@ test('real helper: hidden views draw nothing (no ghost of the list under a peek 
 
 test('real helper: clearing finished rows leaves no empty group header and recounts the rest', { skip: process.platform !== 'darwin' || !existsSync(bin) } as never, async () => {
   const msgs: HelperMsg[] = []
-  const b = new IslandBridge({ pluginDir: resolve(import.meta.dirname, '..'), kind: 'swift', bundleId: 'none', env: { ISLAND_OFFSCREEN: '1', ISLAND_LOCK_PATH: `/tmp/orca-island-test-${process.pid}-groups.lock` }, config: () => ({ hotkey: false }), log: () => {}, onMessage: (m) => msgs.push(m) })
+  const b = new IslandBridge({ pluginDir: resolve(import.meta.dirname, '..'), kind: 'swift', bundleId: 'none', env: { ISLAND_OFFSCREEN: '1', ISLAND_LOCK_PATH: `/tmp/orca-island-test-${process.pid}-groups.lock` }, config: () => ({ hotkey: false, locale: 'zh-CN' }), log: () => {}, onMessage: (m) => msgs.push(m) })
   onExit.push(() => b.stop())
   b.start()
   for (let i = 0; i < 300 && !msgs.some((m) => m.type === 'ready'); i++) await tick(20)
@@ -637,7 +638,7 @@ test('real helper: clearing finished rows leaves no empty group header and recou
 
 test('real helper: ↗ in the open list, then the tab hint: the list closes and the pill shows the whole hint', { skip: process.platform !== 'darwin' || !existsSync(bin) } as never, async () => {
   const msgs: HelperMsg[] = []
-  const b = new IslandBridge({ pluginDir: resolve(import.meta.dirname, '..'), kind: 'swift', bundleId: 'none', env: { ISLAND_OFFSCREEN: '1', ISLAND_LOCK_PATH: `/tmp/orca-island-test-${process.pid}-hint.lock` }, config: () => ({ hotkey: false }), log: () => {}, onMessage: (m) => msgs.push(m) })
+  const b = new IslandBridge({ pluginDir: resolve(import.meta.dirname, '..'), kind: 'swift', bundleId: 'none', env: { ISLAND_OFFSCREEN: '1', ISLAND_LOCK_PATH: `/tmp/orca-island-test-${process.pid}-hint.lock` }, config: () => ({ hotkey: false, locale: 'zh-CN' }), log: () => {}, onMessage: (m) => msgs.push(m) })
   onExit.push(() => b.stop())
   b.start()
   for (let i = 0; i < 300 && !msgs.some((m) => m.type === 'ready'); i++) await tick(20)
@@ -662,9 +663,37 @@ test('real helper: ↗ in the open list, then the tab hint: the list closes and 
   b.stop()
 })
 
+test('real helper: the config locale picks the language of the text it draws, and a change applies live', { skip: process.platform !== 'darwin' || !existsSync(bin) } as never, async () => {
+  const msgs: HelperMsg[] = []
+  const b = new IslandBridge({ pluginDir: resolve(import.meta.dirname, '..'), kind: 'swift', bundleId: 'none', env: { ISLAND_OFFSCREEN: '1', ISLAND_LOCK_PATH: `/tmp/orca-island-test-${process.pid}-lang.lock` }, config: () => ({ hotkey: false, locale: 'en-GB' }), log: () => {}, onMessage: (m) => msgs.push(m) })
+  onExit.push(() => b.stop())
+  b.start()
+  for (let i = 0; i < 300 && !msgs.some((m) => m.type === 'ready'); i++) await tick(20)
+  const state = async (): Promise<any> => {
+    const n = msgs.length
+    b.send({ type: 'debug_state' })
+    for (let i = 0; i < 100 && !msgs.slice(n).some((m) => m.type === 'state'); i++) await tick(20)
+    return msgs.slice(n).find((m) => m.type === 'state')
+  }
+  const sendingText = async (locale: string) => {
+    b.send({ type: 'config', config: { locale } })
+    b.send({ type: 'debug_act', action: 'answer', data: { id: 'x' } })
+    const s = await state()
+    return [s.lang, s.status]
+  }
+  assert.equal((await state()).lang, 'en')
+  assert.deepEqual(await sendingText('zh-Hans-CN'), ['zh', '发送中…'])
+  assert.deepEqual(await sendingText('en'), ['en', 'Sending…'])
+  assert.deepEqual(await sendingText('zh_TW'), ['zh', '发送中…'])
+  const [fallback] = await sendingText('xx')
+  assert.ok(['en', 'zh'].includes(fallback), `a language without a table falls back to the system's, else English (got ${fallback})`)
+  assert.ok(!msgs.some((m) => m.type === 'error'))
+  b.stop()
+})
+
 test('real helper: clicking the summary opens the list at the first new row', { skip: process.platform !== 'darwin' || !existsSync(bin) } as never, async () => {
   const msgs: HelperMsg[] = []
-  const b = new IslandBridge({ pluginDir: resolve(import.meta.dirname, '..'), kind: 'swift', bundleId: 'none', env: { ISLAND_OFFSCREEN: '1', ISLAND_LOCK_PATH: `/tmp/orca-island-test-${process.pid}-sum.lock` }, config: () => ({ hotkey: false, debugAwayNow: true }), log: () => {}, onMessage: (m) => msgs.push(m) })
+  const b = new IslandBridge({ pluginDir: resolve(import.meta.dirname, '..'), kind: 'swift', bundleId: 'none', env: { ISLAND_OFFSCREEN: '1', ISLAND_LOCK_PATH: `/tmp/orca-island-test-${process.pid}-sum.lock` }, config: () => ({ hotkey: false, locale: 'zh-CN', debugAwayNow: true }), log: () => {}, onMessage: (m) => msgs.push(m) })
   onExit.push(() => b.stop())
   b.start()
   for (let i = 0; i < 300 && !msgs.some((m) => m.type === 'ready'); i++) await tick(20)
@@ -692,7 +721,7 @@ test('real helper: clicking the summary opens the list at the first new row', { 
 
 test('real helper: the ⏻ and ⚙ header icons are the same optical size', { skip: process.platform !== 'darwin' || !existsSync(bin) } as never, async () => {
   const msgs: HelperMsg[] = []
-  const b = new IslandBridge({ pluginDir: resolve(import.meta.dirname, '..'), kind: 'swift', bundleId: 'none', env: { ISLAND_OFFSCREEN: '1', ISLAND_LOCK_PATH: `/tmp/orca-island-test-${process.pid}-icons.lock` }, config: () => ({ hotkey: false }), log: () => {}, onMessage: (m) => msgs.push(m) })
+  const b = new IslandBridge({ pluginDir: resolve(import.meta.dirname, '..'), kind: 'swift', bundleId: 'none', env: { ISLAND_OFFSCREEN: '1', ISLAND_LOCK_PATH: `/tmp/orca-island-test-${process.pid}-icons.lock` }, config: () => ({ hotkey: false, locale: 'zh-CN' }), log: () => {}, onMessage: (m) => msgs.push(m) })
   onExit.push(() => b.stop())
   b.start()
   for (let i = 0; i < 300 && !msgs.some((m) => m.type === 'ready'); i++) await tick(20)

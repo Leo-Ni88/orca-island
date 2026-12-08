@@ -48,6 +48,9 @@ python3 tools/make_media.py            # rebuilds media/ (icon, cover, screensho
 
 For GIFs the helper runs its animations 8 times slower off-screen (`ISLAND_SLOW`), so every frame is drawn on time.
 
+The demo draws Chinese by default, so `media/` does not change with your system language. To look at the helper in
+another language, set `ISLAND_LOCALE` (for example `ISLAND_LOCALE=en`). Do not commit `media/` that you made this way.
+
 ## Ground rules
 
 - **Never put real data in the repository.** Code, tests, fixtures, docs and images use made-up names only: projects `web-app`,

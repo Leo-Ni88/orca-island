@@ -1,9 +1,9 @@
 // Readable names and grouping. Pure: built from `orca worktree ps`, `bot list`, `bot chats`.
 import { firstLine, type Bot, type Chat, type PsAgent, type PsWorktree } from './orca-source'
 import type { Item } from './state'
+import { s } from './strings'
 
 export type GroupMode = 'project' | 'bot'
-export const MINE = '我的会话'
 
 export type Place = {
   name?: string
@@ -84,7 +84,7 @@ export class Directory {
     const a = this.panes.get(paneKey)?.agent
     if (!a) return undefined
     const input = a.toolInput == null ? '' : typeof a.toolInput === 'string' ? a.toolInput : JSON.stringify(a.toolInput)
-    const tool = a.toolName && a.state !== 'done' ? `${a.toolName}${input ? `：${input.slice(0, 400)}` : ''}` : ''
+    const tool = a.toolName && a.state !== 'done' ? `${a.toolName}${input ? `${s().colon}${input.slice(0, 400)}` : ''}` : ''
     return [tool, a.lastAssistantMessage?.slice(0, 1500)].filter(Boolean).join('\n\n') || undefined
   }
 
@@ -144,15 +144,13 @@ export class Directory {
 /** Never a bare "Agent": what we show before the directory knows the pane. */
 export function fallbackName(i: Pick<Item, 'title' | 'workspace' | 'agent'>): string {
   if (!isGeneric(i.title, i.agent)) return i.title
-  return i.workspace ?? (i.agent ? `${i.agent} 会话` : '未命名会话')
+  return i.workspace ?? (i.agent ? s().sessionOf(i.agent) : s().unnamed)
 }
 
-const KIND_LABEL: Record<string, string> = { bot_item: '待你决定', plugin: '插件', automation: '自动化', gate: '编排' }
-
 export function secondary(i: Item): string {
-  if (i.kind && i.kind !== 'session') return KIND_LABEL[i.kind]
+  if (i.kind && i.kind !== 'session') return s().kinds[i.kind]
   const where = [i.botChat ? undefined : i.workspace, i.branch].filter(Boolean).join(' / ')
-  return [i.agent, where, i.dispatched && i.bot ? `由 ${i.bot} 派出` : undefined].filter(Boolean).join(' · ')
+  return [i.agent, where, i.dispatched && i.bot ? s().dispatchedBy(i.bot) : undefined].filter(Boolean).join(' · ')
 }
 
 export type Counts = { needs_you: number; failed: number; done: number; working: number }
@@ -168,7 +166,7 @@ const byRank = (a: Item, b: Item): number => rank(a) - rank(b) || (rank(a) === 0
 export function buildGroups(items: Item[], mode: GroupMode, toggled: Map<string, boolean> = new Map()): Group[] {
   const buckets = new Map<string, Item[]>()
   for (const i of items) {
-    const name = mode === 'bot' ? (i.bot ?? MINE) : (i.project ?? (i.bot ? 'Bots' : i.kind && i.kind !== 'session' ? 'Orca' : '其他'))
+    const name = mode === 'bot' ? (i.bot ?? s().mine) : (i.project ?? (i.bot ? 'Bots' : i.kind && i.kind !== 'session' ? 'Orca' : s().other))
     buckets.set(name, [...(buckets.get(name) ?? []), i])
   }
   const groups = [...buckets].map(([name, list]) => {

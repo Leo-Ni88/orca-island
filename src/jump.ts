@@ -2,6 +2,7 @@
 import { chatIdOf } from './directory'
 import { opensItem } from './orca-source'
 import type { Item } from './state'
+import { s } from './strings'
 
 export type Target = (
   | { kind: 'terminal'; label: string }
@@ -16,13 +17,13 @@ export type Target = (
 /** `exact` only for a terminal pane; Orca has no supported way to open one chat or item. */
 export function jumpTarget(i: Item): Target {
   // With `?botItem=<number>` Orca opens the item itself: no chat tab to point at.
-  if (i.kind === 'bot_item' && i.openUrl) return { kind: 'bot', url: i.openUrl, label: '去 Orca 回答', tab: opensItem(i.openUrl) ? undefined : i.tab }
-  if (i.kind && i.kind !== 'session') return { kind: 'orca', label: '打开 Orca' }
+  if (i.kind === 'bot_item' && i.openUrl) return { kind: 'bot', url: i.openUrl, label: s().answerInOrca, tab: opensItem(i.openUrl) ? undefined : i.tab }
+  if (i.kind && i.kind !== 'session') return { kind: 'orca', label: s().openOrca }
   const chat = !!chatIdOf(i.paneKey)
-  if (chat && i.botChat && i.openUrl) return { kind: 'bot', url: i.openUrl, label: `打开 ${i.bot ?? 'bot'}`, tab: i.tab }
-  if (chat) return i.workspaceListId ? { kind: 'workspace', workspaceId: i.workspaceListId, label: `打开 ${i.workspace ?? '工作区'}`, tab: i.tab } : { kind: 'orca', label: '打开 Orca' }
-  if (i.terminalId || i.workspaceListId) return { kind: 'terminal', label: '跳转到会话' }
-  return { kind: 'orca', label: '打开 Orca' }
+  if (chat && i.botChat && i.openUrl) return { kind: 'bot', url: i.openUrl, label: s().open(i.bot ?? 'bot'), tab: i.tab }
+  if (chat) return i.workspaceListId ? { kind: 'workspace', workspaceId: i.workspaceListId, label: s().open(i.workspace ?? s().workspace), tab: i.tab } : { kind: 'orca', label: s().openOrca }
+  if (i.terminalId || i.workspaceListId) return { kind: 'terminal', label: s().goToSession }
+  return { kind: 'orca', label: s().openOrca }
 }
 
 export type JumpHost = {

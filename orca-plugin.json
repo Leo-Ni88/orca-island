@@ -146,15 +146,15 @@
     "settings": [
       {
         "key": "enabled",
-        "title": "启用 Island",
-        "description": "关闭后不显示 Island、不发提醒、不读写终端，但仍在后台记录状态。在 Orca 状态栏点「Island 已关闭」也可以重新打开。",
+        "title": "Enable Island · 启用 Island",
+        "description": "When off, Island shows nothing, sends no alerts and does not read or type into terminals, but it still tracks state in the background. You can also turn it on again with “Island off” in Orca's status bar. 关闭后不显示 Island、不发提醒、不读写终端，但仍在后台记录状态。在 Orca 状态栏点「Island 已关闭」也可以重新打开。",
         "type": "boolean",
         "default": true
       },
       {
         "key": "helper",
-        "title": "Island 程序",
-        "description": "用哪个原生程序绘制 Island。",
+        "title": "Island program · Island 程序",
+        "description": "Which native program draws Island. 用哪个原生程序绘制 Island。",
         "type": "string",
         "default": "swift",
         "enum": [
@@ -163,22 +163,22 @@
           "off"
         ],
         "enumLabels": [
-          "Swift 程序",
+          "Swift program · Swift 程序",
           "JXA（osascript）",
-          "关闭"
+          "Off · 关闭"
         ]
       },
       {
         "key": "record",
-        "title": "记录事件",
-        "description": "把每个 agent 和工作区事件写入插件存储，用于排查问题。",
+        "title": "Record events · 记录事件",
+        "description": "Writes every agent and workspace event to the plugin storage, for troubleshooting. 把每个 agent 和工作区事件写入插件存储，用于排查问题。",
         "type": "boolean",
         "default": false
       },
       {
         "key": "preset",
-        "title": "提醒强度",
-        "description": "提醒多少：安静只提醒需要你和失败，标准，全部。",
+        "title": "Alert level · 提醒强度",
+        "description": "How much Island alerts: Quiet alerts only for questions and failures; Standard; All. 提醒多少：安静只提醒需要你和失败，标准，全部。",
         "type": "string",
         "default": "standard",
         "enum": [
@@ -187,15 +187,15 @@
           "all"
         ],
         "enumLabels": [
-          "安静",
-          "标准",
-          "全部"
+          "Quiet · 安静",
+          "Standard · 标准",
+          "All · 全部"
         ]
       },
       {
         "key": "displayMode",
-        "title": "显示位置",
-        "description": "Island 画在哪里。",
+        "title": "Display · 显示位置",
+        "description": "Where Island draws. Island 画在哪里。",
         "type": "string",
         "default": "auto",
         "enum": [
@@ -205,30 +205,30 @@
           "auto+menubar"
         ],
         "enumLabels": [
-          "自动",
-          "强制药丸",
-          "仅菜单栏图标",
-          "自动 + 菜单栏图标"
+          "Auto · 自动",
+          "Always a pill · 强制药丸",
+          "Menu bar icon only · 仅菜单栏图标",
+          "Auto + menu bar icon · 自动 + 菜单栏图标"
         ]
       },
       {
         "key": "sounds",
-        "title": "声音",
-        "description": "播放系统提示音。",
+        "title": "Sounds · 声音",
+        "description": "Plays system alert sounds. 播放系统提示音。",
         "type": "boolean",
         "default": true
       },
       {
         "key": "systemNotifications",
-        "title": "系统通知兜底",
-        "description": "Island 程序不可用时改用系统通知。",
+        "title": "System notifications as fallback · 系统通知兜底",
+        "description": "Uses system notifications when the Island program is not available. Island 程序不可用时改用系统通知。",
         "type": "boolean",
         "default": true
       },
       {
         "key": "minWorkSec",
-        "title": "完成提醒的最短时长（秒）",
-        "description": "比这更短的任务完成时不提醒。",
+        "title": "Shortest task for a done alert (seconds) · 完成提醒的最短时长（秒）",
+        "description": "A task that finishes in less time gives no alert. 比这更短的任务完成时不提醒。",
         "type": "integer",
         "default": 20,
         "minimum": 0,
@@ -236,36 +236,36 @@
       },
       {
         "key": "hotkey",
-        "title": "全局快捷键 ⌃⌥⇧U",
-        "description": "跳到下一条需要你处理的会话。",
+        "title": "Global shortcut ⌃⌥⇧U · 全局快捷键 ⌃⌥⇧U",
+        "description": "Jumps to the next session that needs you. 跳到下一条需要你处理的会话。",
         "type": "boolean",
         "default": true
       },
       {
         "key": "hideFromCapture",
-        "title": "录屏和截图时隐藏",
-        "description": "尽力而为，部分录屏工具仍可能拍到。",
+        "title": "Hide in screen recordings and screenshots · 录屏和截图时隐藏",
+        "description": "Best effort: some recording tools can still capture it. 尽力而为，部分录屏工具仍可能拍到。",
         "type": "boolean",
         "default": true
       },
       {
         "key": "orcaSource",
-        "title": "显示 Orca 的待你决定",
-        "description": "通过 orca 命令行读取 bot 的问题、插件授权、失败的自动化和编排关卡。",
+        "title": "Show Orca items that need your decision · 显示 Orca 的待你决定",
+        "description": "Reads bot questions, plugin approvals, failed automations and orchestration gates with the orca command-line tool. 通过 orca 命令行读取 bot 的问题、插件授权、失败的自动化和编排关卡。",
         "type": "boolean",
         "default": true
       },
       {
         "key": "orcaCli",
-        "title": "命令行工具 orca 的路径",
-        "description": "留空时使用 ORCA_CLI_COMMAND，否则用 Orca.app 自带的。",
+        "title": "Path of the orca command-line tool · 命令行工具 orca 的路径",
+        "description": "When empty, Island uses ORCA_CLI_COMMAND, else the one inside Orca.app. 留空时使用 ORCA_CLI_COMMAND，否则用 Orca.app 自带的。",
         "type": "string",
         "default": ""
       },
       {
         "key": "allowAnswer",
-        "title": "允许在 Island 中直接回答",
-        "description": "在 Island 里回答终端中 Claude Code 的提示。关闭时只读，不读取也不输入任何终端。",
+        "title": "Answer directly in Island · 允许在 Island 中直接回答",
+        "description": "Answer Claude Code prompts from your terminals in Island. When this is off, Island does not read or type into any terminal. 在 Island 里回答终端中 Claude Code 的提示。关闭时只读，不读取也不输入任何终端。",
         "type": "boolean",
         "default": false
       }
