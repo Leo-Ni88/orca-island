@@ -255,9 +255,48 @@ describe('jump targets', () => {
   })
 })
 
-test('newest prompt first inside a group; other rows oldest first', () => {
-  const g = buildGroups([item({ id: 'old', stateSince: 1, bot: 'a' }), item({ id: 'new', stateSince: 9, bot: 'a' }), item({ id: 'd1', state: 'done', stateSince: 2, bot: 'a' }), item({ id: 'd2', state: 'done', stateSince: 3, bot: 'a' })], 'bot')
-  assert.deepEqual(g[0].sections[0].ids, ['new', 'old', 'd1', 'd2'])
+describe('the list, newest arrival on top', () => {
+  const ids = (items: Item[], mode: 'bot' | 'project' = 'bot') => buildGroups(items, mode)[0].sections.flatMap((s) => s.ids)
+  const row = (id: string, at: number, o: Partial<Item> = {}): Item => item({ id, stateSince: at, startedAt: at, lastEventAt: at, ...o })
+
+  test('a prompt that just popped is the first row, above a newer done and an older prompt', () => {
+    const g = ids([row('p-old', 10), row('d-new', 30, { state: 'done', priority: 2 }), row('f-mid', 20, { state: 'failed', priority: 1 }), row('p-new', 40)])
+    assert.deepEqual(g, ['p-new', 'd-new', 'f-mid', 'p-old'])
+  })
+
+  test('out-of-order arrivals: the order is the arrival order, not the order they were handed in', () => {
+    const outOfOrder = [row('third', 30, { state: 'done', priority: 2 }), row('first', 10, { state: 'done', priority: 2 }), row('second', 20)]
+    assert.deepEqual(ids(outOfOrder), ['third', 'second', 'first'])
+    assert.deepEqual(ids([...outOfOrder].reverse()), ['third', 'second', 'first'], 'same answer whatever the input order')
+  })
+
+  test('the same arrival time: the more urgent state first, then by id, the same on every rebuild', () => {
+    const together = [row('b-done', 5, { state: 'done', priority: 2 }), row('a-done', 5, { state: 'done', priority: 2 }), row('wait', 5)]
+    const first = ids(together)
+    assert.deepEqual(first, ['wait', 'a-done', 'b-done'])
+    assert.deepEqual(ids([...together].reverse()), first)
+    assert.deepEqual(ids([together[2], together[0], together[1]]), first)
+  })
+
+  test('a running row is activity, not a notification: it stays below every notification', () => {
+    const g = ids([row('w-old', 10, { state: 'working', priority: 4, unread: false }), row('w-new', 90, { state: 'working', priority: 4, unread: false }), row('d', 20, { state: 'done', priority: 2 })])
+    assert.deepEqual(g, ['d', 'w-new', 'w-old'], 'newest running first, still under the notifications')
+  })
+
+  test('groups follow their own newest row (by bot, and by project with sections)', () => {
+    const byBot = buildGroups([row('a1', 100, { bot: 'alpha', state: 'done', priority: 2 }), row('a2', 10, { bot: 'alpha' }), row('b1', 50, { bot: 'beta' })], 'bot')
+    assert.deepEqual(byBot.map((x) => [x.name, x.sections[0].ids]), [['alpha', ['a1', 'a2']], ['beta', ['b1']]])
+    const byProject = buildGroups([row('x-new', 90, { project: 'repo', workspace: 'main', state: 'done', priority: 2 }), row('x-old', 20, { project: 'repo', workspace: 'feature' }), row('y-mid', 60, { project: 'bot-repo', workspace: 'main', bot: 'beta' })], 'project')
+    assert.deepEqual(byProject.map((x) => [x.name, x.sections.map((s) => [s.name, s.ids])]), [
+      ['repo', [['main', ['x-new']], ['feature', ['x-old']]]],
+      ['bot-repo', [['main', ['y-mid']]]]
+    ], 'the section holding the newest row comes first too')
+  })
+
+  test('the list is the newest first for every item handed in, whatever its state', () => {
+    const all = [row('d-old', 1, { state: 'done', priority: 2 }), row('q', 2), row('i', 3, { state: 'interrupted', priority: 2 }), row('f', 4, { state: 'failed', priority: 1 }), row('w', 5, { state: 'working', priority: 4 })]
+    assert.deepEqual(ids(all), ['f', 'i', 'q', 'd-old', 'w'])
+  })
 })
 
 describe('detail view and answering', () => {
@@ -563,6 +602,44 @@ function readPng(path: string): { w: number; h: number; px: Uint8Array } {
   }
   return { w, h, px }
 }
+
+test('real helper: a row that arrives while the list is open goes to the top, and the selected row stays selected', { skip: process.platform !== 'darwin' || !existsSync(bin) } as never, async () => {
+  const msgs: HelperMsg[] = []
+  const b = new IslandBridge({ pluginDir: resolve(import.meta.dirname, '..'), kind: 'swift', bundleId: 'none', env: { ISLAND_OFFSCREEN: '1', ISLAND_LOCK_PATH: `/tmp/orca-island-test-${process.pid}-top.lock` }, config: () => ({ hotkey: false }), log: () => {}, onMessage: (m) => msgs.push(m) })
+  const until = async (f: () => boolean) => {
+    for (let i = 0; i < 300 && !f(); i++) await tick(20)
+    assert.ok(f(), JSON.stringify(msgs.at(-1)))
+  }
+  const state = async (): Promise<any> => {
+    const n = msgs.length
+    b.send({ type: 'debug_state' })
+    await until(() => msgs.slice(n).some((m) => m.type === 'state'))
+    return msgs.slice(n).find((m) => m.type === 'state')
+  }
+  const groups = (ids: string[]) => b.send({ type: 'groups', mode: 'bot', groups: [{ key: 'bot:alpha', name: 'alpha', counts: { needs_you: ids.length, failed: 0, done: 0, working: 0 }, collapsed: false, sections: [{ ids }] }] })
+  const at = 1_700_000_000_000
+  onExit.push(() => b.stop())
+  b.start()
+  await until(() => msgs.some((m) => m.type === 'ready'))
+  // An older prompt, and the list drawn in the order the worker sends: that order is the list.
+  b.send({ type: 'upsert', item: { id: 'ask', title: 'ask', state: 'needs_you', unread: true, stateSince: at } })
+  groups(['ask'])
+  b.send({ type: 'debug_act', action: 'pill', data: { screen: 0 } })
+  await tick(700)
+  let s = await state()
+  assert.deepEqual([s.mode, s.lines.filter((l: string) => l.startsWith('r:')), s.selected], ['list', ['r:ask'], 0])
+  b.send({ type: 'debug_key', key: 4 }) // down onto the only row
+  assert.equal((await state()).selected, 0)
+  // A newer done arrives: it is the first row, above the older prompt still waiting for an answer.
+  b.send({ type: 'upsert', item: { id: 'fin', title: 'fin', state: 'done', unread: true, stateSince: at + 60_000 } })
+  groups(['fin', 'ask'])
+  await tick(700)
+  s = await state()
+  assert.deepEqual(s.lines.filter((l: string) => l.startsWith('r:')), ['r:fin', 'r:ask'], 'the new row is on top, the prompt below it')
+  assert.equal(s.selected, 1, 'the selection follows its row instead of staying on the index')
+  assert.equal(s.mode, 'list', 'and the list stays open')
+  b.stop()
+})
 
 test('real helper: hidden views draw nothing (no ghost of the list under a peek or the pill)', { skip: process.platform !== 'darwin' || !existsSync(bin) } as never, async () => {
   // The same peek is drawn twice: once with a long list mounted (hidden) behind it, once with no list
