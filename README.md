@@ -31,7 +31,7 @@ Click the island to open the list. It holds every agent, grouped by project or b
 - failed automations,
 - orchestration gates.
 
-A small glyph shows what each row is: a terminal, a bot, or Orca itself. Hovering the island only makes it grow and glow; it does not open the list.
+A small glyph shows what each row is: a terminal, a bot, or Orca itself. Rows are newest first: the notification that just popped is the top row, and running agents follow the notifications. A group (and a section inside it) also follows its own newest row. Hovering the island only makes it grow and glow; it does not open the list.
 
 | By project | By bot |
 |---|---|
@@ -196,6 +196,7 @@ Island for Orca 是 [Orca](https://orca.dev) 的 macOS 插件。它在屏幕顶�
   - 点击小岛打开列表，可按项目或按 Bot 分组。
   - 列表包括：终端会话、等你决定的 Orca bot 问题、插件授权、失败的自动化，以及编排关卡。
   - 每行前有小图标，标明是终端、Bot 还是 Orca 自己的事项。
+  - 最新的排在最上面：刚弹出的那条就是第一行，运行中的 agent 排在通知之后；分组和分组里的分段也按各自最新一条排。
   - 悬停只会让小岛变大、发光，不会打开列表。
 - **打开一行，或直接跳过去**
   - 点一行，在小岛里查看问题、选项和来源。

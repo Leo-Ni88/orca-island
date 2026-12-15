@@ -160,9 +160,21 @@ export type Section = { name?: string; ids: string[] }
 export type Group = { key: string; name: string; counts: Counts; collapsed: boolean; sections: Section[] }
 
 const RANK: Record<Item['state'], number> = { needs_you: 0, failed: 1, done: 2, interrupted: 2, working: 4 }
-const rank = (i: Item): number => (i.state === 'needs_you' || i.state === 'working' || i.unread ? RANK[i.state] : 5)
-// Newest prompt first, so one that just arrived is never below the fold; the rest oldest first.
-const byRank = (a: Item, b: Item): number => rank(a) - rank(b) || (rank(a) === 0 ? b.stateSince - a.stateSince : a.stateSince - b.stateSince)
+
+/** When the row arrived: the moment it entered the state it is in now (`stateSince`). */
+const arrived = (i: Item): number => i.stateSince || i.startedAt || 0
+
+/**
+ * Newest arrival first: the row that just popped is the row on top, never one below it.
+ * Running rows are activity, not notifications (nothing pops for them), so they stay below every
+ * notification; inside each of the two, the newest arrival comes first.
+ * Same arrival time (a batch): the more urgent state first, then the id, so a rebuild never swaps them.
+ */
+export const byNewest = (a: Item, b: Item): number =>
+  Number(a.state === 'working') - Number(b.state === 'working') ||
+  arrived(b) - arrived(a) ||
+  RANK[a.state] - RANK[b.state] ||
+  (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
 /** The tree the card and menu draw. `toggled` holds groups the person opened/closed by hand. */
 export function buildGroups(items: Item[], mode: GroupMode, toggled: Map<string, boolean> = new Map()): Group[] {
@@ -172,7 +184,7 @@ export function buildGroups(items: Item[], mode: GroupMode, toggled: Map<string,
     buckets.set(name, [...(buckets.get(name) ?? []), i])
   }
   const groups = [...buckets].map(([name, list]) => {
-    const sorted = [...list].sort(byRank)
+    const sorted = [...list].sort(byNewest)
     const sections = new Map<string, string[]>()
     for (const i of sorted) {
       const sub = mode === 'project' ? (name === 'Bots' ? (i.bot ?? '') : (i.workspace ?? '')) : ''
@@ -189,5 +201,6 @@ export function buildGroups(items: Item[], mode: GroupMode, toggled: Map<string,
     const group: Group = { key, name, counts, collapsed: toggled.get(key) ?? idle, sections: [...sections].map(([n, ids]) => ({ ...(n ? { name: n } : {}), ids })) }
     return { group, top: sorted[0] }
   })
-  return groups.sort((a, b) => byRank(a.top, b.top)).map((g) => g.group)
+  // Groups follow their own newest row, so the group that just popped is the first one.
+  return groups.sort((a, b) => byNewest(a.top, b.top)).map((g) => g.group)
 }
