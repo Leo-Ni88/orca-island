@@ -739,6 +739,39 @@ test('real helper: ↗ in the open list, then the tab hint: the list closes and 
   b.stop()
 })
 
+test('real helper: the navigation keys are released when the last item leaves the open list', { skip: process.platform !== 'darwin' || !existsSync(bin) } as never, async () => {
+  const msgs: HelperMsg[] = []
+  const b = new IslandBridge({ pluginDir: resolve(import.meta.dirname, '..'), kind: 'swift', bundleId: 'none', env: { ISLAND_OFFSCREEN: '1', ISLAND_LOCK_PATH: `/tmp/orca-island-test-${process.pid}-keys.lock` }, config: () => ({ hotkey: false }), log: () => {}, onMessage: (m) => msgs.push(m) })
+  onExit.push(() => b.stop())
+  b.start()
+  for (let i = 0; i < 300 && !msgs.some((m) => m.type === 'ready'); i++) await tick(20)
+  const keys = async () => {
+    const n = msgs.length
+    b.send({ type: 'debug_state' })
+    for (let i = 0; i < 100 && !msgs.slice(n).some((m) => m.type === 'state'); i++) await tick(20)
+    const s = msgs.slice(n).find((m) => m.type === 'state') as unknown as { mode: string; wantedNavKeys: number }
+    return [s.mode, s.wantedNavKeys]
+  }
+  const pill = () => b.send({ type: 'debug_act', action: 'pill', data: { screen: 0 } })
+  b.send({ type: 'upsert', item: { id: 'q', title: 'q', state: 'needs_you' } })
+  pill()
+  await tick(500)
+  assert.deepEqual(await keys(), ['list', 4], 'Esc, Up, Down and Return while the list is open')
+  pill()
+  await tick(500)
+  assert.deepEqual(await keys(), ['pill', 0], 'released by a normal close')
+  pill()
+  await tick(500)
+  b.send({ type: 'remove', id: 'q' })
+  await tick(900)
+  assert.deepEqual(await keys(), ['hidden', 0], 'released when the island hides itself')
+  assert.deepEqual(msgs.filter((m) => m.type === 'list').map((m) => (m as unknown as { open: boolean }).open), [true, false, true, false], 'the worker hears that the list closed')
+  b.send({ type: 'upsert', item: { id: 'q2', title: 'q2', state: 'needs_you' } })
+  await tick(500)
+  assert.deepEqual(await keys(), ['pill', 0], 'the next item brings back the pill only')
+  b.stop()
+})
+
 test('real helper: clicking the summary opens the list at the first new row', { skip: process.platform !== 'darwin' || !existsSync(bin) } as never, async () => {
   const msgs: HelperMsg[] = []
   const b = new IslandBridge({ pluginDir: resolve(import.meta.dirname, '..'), kind: 'swift', bundleId: 'none', env: { ISLAND_OFFSCREEN: '1', ISLAND_LOCK_PATH: `/tmp/orca-island-test-${process.pid}-sum.lock` }, config: () => ({ hotkey: false, debugAwayNow: true }), log: () => {}, onMessage: (m) => msgs.push(m) })
