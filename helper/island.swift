@@ -863,11 +863,15 @@ final class Island: NSObject, NSMenuDelegate {
     private var peekTimer: Timer?, tickTimer: Timer?
     private var monitors: [Any] = []
     private var hotKeys: [UInt32: EventHotKeyRef] = [:]
+    /// Tracked off-screen too, where nothing is registered, so tests can see a key that is never released.
+    private var wantedKeys = Set<UInt32>()
     private var handlerInstalled = false
     private var lastPresence = ""
 
     var displayMode: String { (config["displayMode"] as? String) ?? "auto" }
-    var isOpen: Bool { model.mode == .list || model.mode == .detail || model.mode == .settings }
+    /// Where the last go() leads. While the island shrinks, model.mode still has the old value.
+    private var target = Mode.hidden
+    var isOpen: Bool { target == .list || target == .detail || target == .settings }
 
     func screensInfo() -> [[String: Any]] {
         NSScreen.screens.enumerated().map { (i, s) in
@@ -942,7 +946,7 @@ final class Island: NSObject, NSMenuDelegate {
     func refresh(force: Bool = false) {
         renderStatusItem()
         if model.items.isEmpty {
-            if model.mode != .hidden { go(.hidden) }
+            if isOpen { close() } else if target != .hidden { go(.hidden) }
             tickTimer?.invalidate(); tickTimer = nil
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
                 guard let s = self, s.model.items.isEmpty else { return }
@@ -951,13 +955,15 @@ final class Island: NSObject, NSMenuDelegate {
             return
         }
         for s in screens where force || !s.panel.isVisible { s.panel.orderFrontRegardless() } // never activates
-        if model.mode == .hidden { go(.pill) }
+        if target == .hidden { go(.pill) }
         watch()
         if tickTimer == nil { tickTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in self?.model.now = Date(); self?.rebuildLines() } }
     }
 
     // ---- motion: content follows the shape in, and leaves before it shrinks
     func go(_ to: Mode) {
+        target = to
+        updateNavKeys()
         gen += 1
         let g = gen, from = model.mode
         let rank: [Mode: Int] = [.hidden: 0, .pill: 1, .peek: 2, .list: 3, .detail: 3, .settings: 3]
@@ -988,13 +994,12 @@ final class Island: NSObject, NSMenuDelegate {
         model.activeScreen = screen; model.selected = 0
         go(.list)
         emit(["type": "list", "open": true])
-        navKeys(true)
     }
 
     func close() {
         model.powerMenu = false
         guard isOpen else { return }
-        releaseKey(); navKeys(false)
+        releaseKey()
         model.draft = ""; model.status = ""; model.sending = false
         let seen = model.groups.isEmpty ? Array(model.items.keys) : model.groups.filter { !$0.collapsed }.flatMap { $0.sections.flatMap { $0.ids } }
         go(model.items.isEmpty ? .hidden : .pill)
@@ -1004,8 +1009,8 @@ final class Island: NSObject, NSMenuDelegate {
     }
 
     func back() {
-        if model.mode == .settings { model.confirmAnswer = false; go(.list); navKeys(true) }
-        else if model.mode == .detail { releaseKey(); model.draft = ""; model.status = ""; model.sending = false; detailSeq += 1; model.detail.id = ""; go(.list); navKeys(true) } else { close() }
+        if model.mode == .settings { model.confirmAnswer = false; go(.list) }
+        else if model.mode == .detail { releaseKey(); model.draft = ""; model.status = ""; model.sending = false; detailSeq += 1; model.detail.id = ""; go(.list) } else { close() }
     }
 
     func sessionLocked() -> Bool {
@@ -1128,7 +1133,7 @@ final class Island: NSObject, NSMenuDelegate {
         case "undo":
             withAnimation(Motion.contentOut) { model.toast = "" }
             emit(["type": "clicked", "action": a])
-        case "settings": model.confirmAnswer = false; go(.settings); navKeys(true)
+        case "settings": model.confirmAnswer = false; go(.settings)
         case "toggle_answer":
             if model.allowAnswer { emit(["type": "setting", "key": "allowAnswer", "value": false]) }
             else { withAnimation(Motion.expand) { model.confirmAnswer = true } }
@@ -1143,7 +1148,7 @@ final class Island: NSObject, NSMenuDelegate {
             var x = Detail(); x.id = id; x.title = it.title; x.source = [it.group, it.sub].filter { !$0.isEmpty }.joined(separator: " · ")
             x.question = it.detail ?? ""; x.primary = it.jump
             model.detail.id = id; model.status = ""; model.draft = ""
-            setDetail(x) { [weak self] in if let s = self, s.isOpen, s.model.detail.id == id { s.go(.detail); s.navKeys(true) } }
+            setDetail(x) { [weak self] in if let s = self, s.isOpen, s.model.detail.id == id { s.go(.detail) } }
             emit(["type": "clicked", "action": "open", "id": id])
         case "answer":
             model.sending = true; model.status = "发送中…"
@@ -1198,6 +1203,7 @@ final class Island: NSObject, NSMenuDelegate {
     // ---- keys (Carbon: no Accessibility permission). Navigation keys exist only while the list is open.
     private func hotKey(_ id: UInt32, _ code: Int, _ mods: Int, _ on: Bool) {
         if let r = hotKeys.removeValue(forKey: id) { UnregisterEventHotKey(r) }
+        if on { wantedKeys.insert(id) } else { wantedKeys.remove(id) }
         guard on, !OFFSCREEN else { return }
         if !handlerInstalled {
             handlerInstalled = true
@@ -1214,8 +1220,8 @@ final class Island: NSObject, NSMenuDelegate {
         let st = RegisterEventHotKey(UInt32(code), UInt32(mods), EventHotKeyID(signature: OSType(0x41495344), id: id), GetApplicationEventTarget(), 0, &ref)
         if st == noErr { hotKeys[id] = ref } else if id == 1 { emit(["type": "error", "code": "hotkey_failed", "message": "RegisterEventHotKey \(st)"]) }
     }
-    func navKeys(_ on: Bool) {
-        for (id, code) in [(2, kVK_Escape), (3, kVK_UpArrow), (4, kVK_DownArrow), (5, kVK_Return)] { hotKey(UInt32(id), code, 0, on && (id == 2 || model.mode == .list)) }
+    func updateNavKeys(typing: Bool = false) {
+        for (id, code) in [(2, kVK_Escape), (3, kVK_UpArrow), (4, kVK_DownArrow), (5, kVK_Return)] { hotKey(UInt32(id), code, 0, isOpen && !typing && (id == 2 || target == .list)) }
     }
     func key(_ id: UInt32) {
         switch id {
@@ -1362,7 +1368,7 @@ final class Island: NSObject, NSMenuDelegate {
             x.asks = ((m["asks"] as? [[String: Any]]) ?? []).map { a in ((a["question"] as? String) ?? "", ((a["options"] as? [[String: Any]]) ?? []).map { (($0["label"] as? String) ?? "", ($0["recommended"] as? Bool) ?? false) }) }
             x.answerable = (m["answerable"] as? Bool) ?? false; x.textOption = m["textOption"] as? Int
             x.options = ((m["options"] as? [[String: Any]]) ?? []).enumerated().map { ((($1["n"] as? Int) ?? $0 + 1), ($1["label"] as? String) ?? "") }
-            setDetail(x) { [weak self] in if opening, let s = self, s.isOpen, s.model.detail.id == id { s.go(.detail); s.navKeys(true) } }
+            setDetail(x) { [weak self] in if opening, let s = self, s.isOpen, s.model.detail.id == id { s.go(.detail) } }
             if x.answerable { allowKey() }
         case "hint":
             let text = (m["text"] as? String) ?? ""
@@ -1401,7 +1407,7 @@ final class Island: NSObject, NSMenuDelegate {
         case "debug_state":
             emit(["type": "state", "mode": "\(model.mode)", "content": "\(model.contentMode)", "peek": model.peek?.id ?? "", "detail": model.detail.id, "status": model.status, "selected": model.selected, "awayBadge": model.awayBadge, "sumTitle": model.sumTitle, "sumLines": model.sumLines, "locked": sessionLocked(), "peekText": model.peekText, "sharing": screens.first.map { $0.panel.sharingType == .none ? "none" : "readOnly" } ?? "", "hover": model.hoverScreen,
                   "displayMode": displayMode, "items": model.items.count, "powerMenu": model.powerMenu, "hint": model.hint, "pillW": screens.first.map { $0.geo.size(.pill, model).width } ?? 0, "hintW": (model.hint as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold)]).width,
-                  "lines": model.lines.map { l -> String in switch l.kind { case .row(let r): return "r:" + r.id; case .section(let n): return "s:" + n; case .group(let n, _, _, let c): return "g:" + n + "|" + c.map { "\($0.symbol)\($0.n)" }.joined() } }, "hotkey": hotKeys[1] != nil, "navKeys": hotKeys.keys.filter { $0 > 1 }.count, "statusItem": statusItem != nil,
+                  "lines": model.lines.map { l -> String in switch l.kind { case .row(let r): return "r:" + r.id; case .section(let n): return "s:" + n; case .group(let n, _, _, let c): return "g:" + n + "|" + c.map { "\($0.symbol)\($0.n)" }.joined() } }, "hotkey": hotKeys[1] != nil, "navKeys": hotKeys.keys.filter { $0 > 1 }.count, "wantedNavKeys": wantedKeys.filter { $0 > 1 }.count, "statusItem": statusItem != nil,
                   "panels": screens.map { ["notch": $0.geo.notch, "visible": $0.panel.isVisible, "key": $0.panel.isKeyWindow, "canKey": $0.panel.canBecomeKey, "clickThrough": $0.panel.ignoresMouseEvents,
                                            "w": $0.hit.width, "h": $0.hit.height, "frame": NSStringFromRect($0.panel.frame), "screen": $0.screen.localizedName] }])
         case "record": // demo frames: the island's own view, never the screen
@@ -1498,8 +1504,8 @@ let dnc = DistributedNotificationCenter.default()
 dnc.addObserver(forName: NSNotification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { _ in island.screenLocked = true; island.reportPresence() }
 dnc.addObserver(forName: NSNotification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { _ in island.screenLocked = false; island.reportPresence() }
 // While typing, Esc comes from the key window instead of the global key.
-NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { _ in island.navKeys(false) }
-NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { _ in if island.isOpen { island.navKeys(true) } }
+NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { _ in island.updateNavKeys(typing: true) }
+NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { _ in island.updateNavKeys() }
 Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in island.reportPresence() }
 
 Thread.detachNewThread {
