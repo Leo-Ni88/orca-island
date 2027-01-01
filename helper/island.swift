@@ -8,7 +8,7 @@ import AppKit
 import SwiftUI
 import Carbon.HIToolbox
 
-let VERSION = "1.0.3"
+let VERSION = "1.0.4"
 let env = ProcessInfo.processInfo.environment
 
 func log(_ s: String) { FileHandle.standardError.write(("[island] " + s + "\n").data(using: .utf8)!) }
@@ -99,12 +99,17 @@ func parseItem(_ d: [String: Any], _ t: Strings) -> Item? {
 }
 
 let ORDER: [String: Int] = ["needs_you": 0, "failed": 1, "done": 2, "interrupted": 3, "working": 4]
+/// Newest arrival first, so the row that just popped is the row on top. A running row is activity,
+/// not a notification, so it stays below every notification; inside each, the newest comes first.
+/// Same arrival time: the more urgent state first, then the id, so a rebuild never swaps them.
 func sorted(_ items: [Item]) -> [Item] {
     items.sorted { a, b in
+        let wa = a.state == "working" ? 1 : 0, wb = b.state == "working" ? 1 : 0
+        if wa != wb { return wa < wb }
+        if a.stateSince != b.stateSince { return a.stateSince > b.stateSince }
         let ra = ORDER[a.state] ?? 9, rb = ORDER[b.state] ?? 9
         if ra != rb { return ra < rb }
-        if a.unread != b.unread { return a.unread }
-        return a.stateSince < b.stateSince
+        return a.id < b.id
     }
 }
 
@@ -293,7 +298,10 @@ final class Builder {
                 out += rows.map { row($0, t) }
             }
         }
-        return out + sorted(Array(items.values)).filter { !known.contains($0.id) }.map { row($0, t) }
+        // A row the groups do not list yet (the worker sends the item just before its groups) is the
+        // one that just arrived: draw it on top, never in the middle or at the bottom, until it lands
+        // in its group a moment later.
+        return sorted(Array(items.values)).filter { !known.contains($0.id) }.map { row($0, t) } + out
     }
     private func height(_ s: String, _ size: CGFloat, _ weight: NSFont.Weight, _ width: CGFloat) -> CGFloat {
         let key = "\(size)|\(weight.rawValue)|\(width)|\(s)"
@@ -383,7 +391,16 @@ final class Model: ObservableObject {
     @Published var powerMenu = false
     var finished: Int { items.values.filter { FINISHED.contains($0.state) }.count }
     var list: [Item] { sorted(Array(items.values)) }
-    var top: Item? { list.first }
+    /// What the pill speaks for: the most urgent row, not the newest one. A prompt that has been
+    /// waiting stays amber under a done that arrived after it (row order is the list's business).
+    var urgent: Item? {
+        list.min { a, b in
+            let ra = ORDER[a.state] ?? 9, rb = ORDER[b.state] ?? 9
+            if ra != rb { return ra < rb }
+            if a.unread != b.unread { return a.unread }
+            return a.stateSince < b.stateSince
+        }
+    }
     /// Rows in the order the open list draws them.
     var rowIds: [String] { lines.compactMap { if case .row(let r) = $0.kind { return r.id } else { return nil } } }
     var selectedId: String? { mode == .list ? rowIds[safe: selected] : nil }
@@ -482,8 +499,8 @@ struct IslandView: View {
         ZStack(alignment: .top) {
             IslandShape(width: size.width, height: size.height, radius: r, squareTop: geo.notch).fill(.black)
             IslandShape(width: size.width, height: size.height, radius: r, squareTop: geo.notch)
-                .stroke(stateColor(m.peek?.state ?? m.top?.state ?? "working").opacity(hovered ? 1 : 0.9), lineWidth: hovered ? 2 : 1.5)
-                .shadow(color: stateColor(m.peek?.state ?? m.top?.state ?? "working").opacity(hovered ? 0.55 : 0), radius: hovered ? 6 : 0)
+                .stroke(stateColor(m.peek?.state ?? m.urgent?.state ?? "working").opacity(hovered ? 1 : 0.9), lineWidth: hovered ? 2 : 1.5)
+                .shadow(color: stateColor(m.peek?.state ?? m.urgent?.state ?? "working").opacity(hovered ? 0.55 : 0), radius: hovered ? 6 : 0)
                 .brightness(hovered ? 0.12 : 0)
                 .opacity(mode == .hidden ? 0 : 1)
             ZStack(alignment: .top) {
@@ -530,7 +547,7 @@ struct IslandView: View {
 
     // ---- pill
     var pill: some View {
-        let t = m.top
+        let t = m.urgent
         let n = m.items.values.filter { $0.state == t?.state && (t?.state != "done" || $0.unread) }.count
         let working = m.items.values.filter { $0.state == "working" }.count
         return HStack(spacing: 6) {
@@ -1010,10 +1027,14 @@ final class Island: NSObject, NSMenuDelegate {
             let seq = buildSeq
             builder.lines(items: model.items, groups: model.groups, t: model.t) { [self] l in
                 guard seq == buildSeq, l != model.lines else { return }
+                // Rows move when a newer one arrives on top: keep the selected row selected by id,
+                // not by the place it used to have.
+                let keep = model.rowIds[safe: model.selected]
                 // Animated only where it can be seen; a hidden list just takes the new rows.
                 withAnimation(isOpen && !model.reduceMotion ? Motion.expand : nil) {
                     model.lines = l
                     model.listH = l.reduce(0) { $0 + $1.height }
+                    model.selected = keep.flatMap { model.rowIds.firstIndex(of: $0) } ?? min(model.selected, max(0, model.rowIds.count - 1))
                 }
             }
         }

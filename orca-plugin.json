@@ -4,7 +4,7 @@
   "id": "agent-island",
   "publisher": "leo-ni88",
   "name": "Island for Orca",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "A notch-style island for Orca on macOS: see which agents need you, finished or failed at a glance, and jump straight to them.",
   "author": {
     "name": "Leo-Ni88",
@@ -244,7 +244,7 @@
       {
         "key": "hideFromCapture",
         "title": "Hide in screen recordings and screenshots · 录屏和截图时隐藏",
-        "description": "Best effort: some recording tools can still capture it. 尽力而为，部分录屏工具仍可能拍到。",
+        "description": "Best effort: some recording tools can still capture it. Side effect: displays that work through screen capture (BetterDisplay virtual screens, DisplayLink, Sidecar and similar) do not show the island; turn this off if that happens. 尽力而为，部分录屏工具仍可能拍到。副作用：靠屏幕捕获转画的显示器（BetterDisplay 虚拟屏、DisplayLink、Sidecar 等）上看不到 Island；遇到这种情况请关闭此项。",
         "type": "boolean",
         "default": true
       },

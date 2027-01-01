@@ -1,6 +1,7 @@
 // State machine acceptance tests: deterministic fake clock, no Orca host needed.
 import { assert, test, describe } from 'orca/testing'
 import { SessionStore, type AgentEvent, type Alert, type Item, type Summary, type Config } from './state'
+import { buildGroups } from './directory'
 
 class FakeClock {
   t = 1_000_000
@@ -564,6 +565,25 @@ describe('dismiss and clear', () => {
     h.store.undo([r.item])
     assert.equal(h.items.get('s:s-b')?.state, 'needs_you')
     assert.ok(!h.store.isSnoozed('s:s-b'))
+  })
+  test('a removed row that comes back is the first row again', () => {
+    const h = setup()
+    const first = () => buildGroups(h.store.items(), 'bot')[0].sections.flatMap((s) => s.ids)
+    turn(h, 'a', 30_000)
+    h.emit('a', 'done')
+    h.clock.advance(5_000)
+    turn(h, 'b', 30_000)
+    h.emit('b', 'waiting')
+    h.clock.advance(2_000)
+    assert.deepEqual(first(), ['s:s-b', 's:s-a'], 'b needs you and came last, so it is on top')
+    h.store.dismiss('s:s-a')
+    h.clock.advance(1_000)
+    assert.deepEqual(first(), ['s:s-b'])
+    turn(h, 'a', 30_000)
+    h.emit('a', 'done')
+    h.clock.advance(4_000)
+    assert.equal(h.items.get('s:s-a')?.state, 'done')
+    assert.deepEqual(first(), ['s:s-a', 's:s-b'], 'back, and newest: straight to the top')
   })
   test('removals and snoozes survive a restart', () => {
     const h = setup()

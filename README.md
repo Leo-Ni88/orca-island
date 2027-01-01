@@ -31,7 +31,7 @@ Click the island to open the list. It holds every agent, grouped by project or b
 - failed automations,
 - orchestration gates.
 
-A small glyph shows what each row is: a terminal, a bot, or Orca itself. Hovering the island only makes it grow and glow; it does not open the list.
+A small glyph shows what each row is: a terminal, a bot, or Orca itself. Rows are newest first: the notification that just popped is the top row, and running agents follow the notifications. A group (and a section inside it) also follows its own newest row. Hovering the island only makes it grow and glow; it does not open the list.
 
 | By project | By bot |
 |---|---|
@@ -149,11 +149,17 @@ In Orca's plugin settings, under Island for Orca:
 | 系统通知兜底 (fallback notifications) | on | System notifications when the island cannot be shown |
 | 完成提醒的最短时长 (min. turn length) | 20 s | Shorter turns finish silently |
 | 全局快捷键 ⌃⌥⇧U (hotkey) | on | Jump to the next row that needs you |
-| 录屏和截图时隐藏 (hide from capture) | on | Best effort |
+| 录屏和截图时隐藏 (hide from capture) | on | Best effort. Turn off if the island is missing on a screen; see below |
 | 显示 Orca 的待你决定 (Orca decisions) | on | Bot questions, plugin approvals, failed automations, gates (via the `orca` CLI) |
 | 命令行工具 orca 的路径 (orcaCli) | empty | Path to the `orca` CLI; empty uses the one inside Orca.app |
 | 记录事件 (record) | off | Stores raw agent and workspace events in plugin storage, for bug reports |
 | 允许在 Island 中直接回答 (answering) | **off** | Also needs your confirmation in the island's ⚙ |
+
+### Island missing on an external screen
+
+Some screens are drawn by capturing the Mac's screen and sending the picture on: BetterDisplay virtual screens, DisplayLink docks and adapters, and Sidecar, for example. With 录屏和截图时隐藏 (hide from capture) on, the island is left out of that capture, so it doesn't show on those screens.
+
+To fix it, turn off 录屏和截图时隐藏. The island then shows on those screens again, but screenshots and screen recordings can also see it.
 
 ## Privacy
 
@@ -190,6 +196,7 @@ Island for Orca 是 [Orca](https://orca.dev) 的 macOS 插件。它在屏幕顶�
   - 点击小岛打开列表，可按项目或按 Bot 分组。
   - 列表包括：终端会话、等你决定的 Orca bot 问题、插件授权、失败的自动化，以及编排关卡。
   - 每行前有小图标，标明是终端、Bot 还是 Orca 自己的事项。
+  - 最新的排在最上面：刚弹出的那条就是第一行，运行中的 agent 排在通知之后；分组和分组里的分段也按各自最新一条排。
   - 悬停只会让小岛变大、发光，不会打开列表。
 - **打开一行，或直接跳过去**
   - 点一行，在小岛里查看问题、选项和来源。
@@ -270,11 +277,17 @@ Windows 和 Linux 尚未测试。从代码看：
 | 系统通知兜底 | 开 | 小岛无法显示时改用系统通知 |
 | 完成提醒的最短时长（秒） | 20 | 更短的任务完成时不提醒 |
 | 全局快捷键 ⌃⌥⇧U | 开 | 跳到下一条需要你处理的事 |
-| 录屏和截图时隐藏 | 开 | 尽力而为 |
+| 录屏和截图时隐藏 | 开 | 尽力而为；某块屏幕上看不到小岛时关掉它，见下文 |
 | 显示 Orca 的待你决定 | 开 | 通过 `orca` 命令行读取 bot 问题、插件授权、失败的自动化、编排关卡 |
 | 命令行工具 orca 的路径 | 空 | 留空时使用 Orca.app 自带的 |
 | 记录事件 | 关 | 把原始的 agent 和工作区事件存入插件存储，用于报告问题 |
 | 允许在 Island 中直接回答 | **关** | 开启时还需要在小岛的 ⚙ 里确认 |
+
+#### 外接屏幕上看不到小岛
+
+有些屏幕的画面是先捕获 Mac 的屏幕、再把画面转过去显示的，例如 BetterDisplay 的虚拟屏、DisplayLink 扩展坞和转接器、随航（Sidecar）。打开「录屏和截图时隐藏」时，小岛不会出现在这种捕获里，所以这些屏幕上看不到它。
+
+解决办法：关闭「录屏和截图时隐藏」。这些屏幕上会重新显示小岛，但截图和录屏也会拍到它。
 
 ### 隐私
 
