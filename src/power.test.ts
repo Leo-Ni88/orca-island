@@ -7,6 +7,7 @@ import * as main from './worker'
 import { parsePrompt } from './tui'
 
 main.testDeps.helperBinary = ''
+main.testDeps.languages = ['zh-CN']
 main.testDeps.run = async () => {
   throw new Error('no cli in tests')
 }

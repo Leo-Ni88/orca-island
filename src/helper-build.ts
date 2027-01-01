@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { s } from './strings'
 
 export type BuildResult =
   | { ok: true; path: string; built: boolean; ms: number }
@@ -51,7 +52,7 @@ export async function ensureHelper(pluginDir: string, deps: BuildDeps = {}, prog
   if (which.code !== 0) return { ok: false, reason: 'no-swiftc', detail: which.stderr.trim().slice(0, 200) }
   mkdirSync(dir, { recursive: true })
   const tmp = join(dir, `island-helper.${process.pid}.tmp`)
-  progress('正在编译 Island 程序（首次约 1 分钟）…')
+  progress(s().compiling)
   const t0 = Date.now()
   const r = await run('/usr/bin/xcrun', ['swiftc', '-O', '-o', tmp, src], 10 * 60_000)
   if (r.code !== 0 || !existsSync(tmp)) {

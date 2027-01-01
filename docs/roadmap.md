@@ -4,7 +4,6 @@ Ideas, roughly in order. Issues and PRs welcome; items marked *(good first issue
 
 ## Next
 
-- **English UI.** The interface is Chinese only. Move strings to one table and add English, chosen from the system language. *(good first issue for single screens)*
 - **Stuck and quota alerts.**
   - Warn when an agent has been `working` with no output for a long time.
   - Warn when it stops on a usage limit or quota message.

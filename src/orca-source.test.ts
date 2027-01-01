@@ -7,9 +7,13 @@ import * as main from './worker'
 
 // Workers in tests never compile the helper.
 main.testDeps.helperBinary = ''
+main.testDeps.languages = ['zh-CN']
 import { OrcaSource, botItemUrl, opensItem, parseBotItems, parseFailedRuns, parseGates, parsePlugins, cliRunner, firstLine, type SourceOutput } from './orca-source'
-import { Directory, MINE, buildGroups, fallbackName, isGeneric, secondary } from './directory'
+import { Directory, buildGroups, fallbackName, isGeneric, secondary } from './directory'
+import { s } from './strings'
 import { SessionStore, itemIdOf, type Alert, type ExternalEntry, type Item } from './state'
+
+const MINE = s().mine
 
 const FX = JSON.parse(readFileSync(resolve(import.meta.dirname, 'fixtures/orca-cli.json'), 'utf8'))
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))

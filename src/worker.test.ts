@@ -4,6 +4,7 @@ import * as main from './worker'
 
 // Workers in tests never compile the helper.
 main.testDeps.helperBinary = ''
+main.testDeps.languages = ['zh-CN']
 import { IslandBridge, type HelperMsg } from './bridge'
 import { resolve } from 'node:path'
 import { existsSync } from 'node:fs'
@@ -132,7 +133,7 @@ for (const kind of ['swift', 'jxa'] as const) {
       kind,
       bundleId: 'com.stablyai.orca',
       env: { ISLAND_OFFSCREEN: '1', ISLAND_LOCK_PATH: `/tmp/orca-island-test-${process.pid}-${kind}.lock` },
-      config: () => ({ hotkey: false }),
+      config: () => ({ hotkey: false, locale: 'zh-CN' }),
       readyTimeoutMs: 8000,
       log: (l) => logs.push(l),
       onMessage: (m) => {
@@ -170,7 +171,7 @@ for (const kind of ['swift', 'jxa'] as const) {
 test('swift helper singleton: a second instance on the same lock exits 3 and the bridge trips (-> L3)', { skip: process.platform !== 'darwin' || !existsSync(resolve(pluginDir, 'helper/bin/island-helper')) }, async () => {
   const lock = `/tmp/orca-island-test-${process.pid}-single.lock`
   const mk = (onStatus: (s: string) => void) =>
-    new IslandBridge({ pluginDir, kind: 'swift', bundleId: 'x', env: { ISLAND_OFFSCREEN: '1', ISLAND_LOCK_PATH: lock }, config: () => ({ hotkey: false }), log: () => {}, onMessage: () => {}, onStatus })
+    new IslandBridge({ pluginDir, kind: 'swift', bundleId: 'x', env: { ISLAND_OFFSCREEN: '1', ISLAND_LOCK_PATH: lock }, config: () => ({ hotkey: false, locale: 'zh-CN' }), log: () => {}, onMessage: () => {}, onStatus })
   let s1 = ''
   let s2 = ''
   const a = mk((s) => (s1 = s))

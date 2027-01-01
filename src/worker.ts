@@ -10,7 +10,7 @@ import type { OrcaWorkerApi, PluginEvents } from 'orca/worker'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import { IslandBridge, type HelperKind, type HelperMsg } from './bridge'
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { SessionStore, DEFAULT_CONFIG, itemIdOf, type Alert, type Item, type Summary, type Config, type ExternalEntry } from './state'
 import { OrcaSource, DEFAULT_CLI, cliRunner, walPathOf, botUrl, opensItem, type External, type PsWorktree, type Run, type SourceOutput } from './orca-source'
@@ -19,7 +19,8 @@ import { ensureHelper, type BuildResult } from './helper-build'
 import { jump, jumpTarget } from './jump'
 import { PeekQueue } from './peek'
 import { parsePrompt } from './tui'
-import { Directory, MINE, buildGroups, fallbackName, secondary, type GroupMode } from './directory'
+import { Directory, buildGroups, fallbackName, secondary, type GroupMode } from './directory'
+import { pickLang, s, setLang } from './strings'
 
 const EVENTS_KEY = 'rec:events'
 const ITEMS_KEY = 'island:items'
@@ -33,19 +34,16 @@ const RUN_NEWS_MS = 24 * 3600_000
 const SEEN_ROW_MS = 30 * 60_000
 
 /** Test seams: never set in Orca. */
-export const testDeps: { run?: Run; open?: (url: string) => void; walPath?: string; debounceMs?: number; helperBinary?: string; hint?: (text: string) => void; helperEnv?: Record<string, string>; now?: () => number; powerCheckMs?: number } = {}
+export const testDeps: { run?: Run; open?: (url: string) => void; walPath?: string; debounceMs?: number; helperBinary?: string; hint?: (text: string) => void; helperEnv?: Record<string, string>; now?: () => number; powerCheckMs?: number; languages?: string[] } = {}
 const wall = () => (testDeps.now ?? Date.now)()
 
 export const displayName = (i: Item): string => i.name ?? fallbackName(i)
-const dur = (ms: number): string => (ms < 60_000 ? `${Math.max(0, Math.round(ms / 1000))} 秒` : ms < 3600_000 ? `${Math.round(ms / 60_000)} 分钟` : `${Math.floor(ms / 3600_000)} 小时 ${Math.round((ms % 3600_000) / 60_000)} 分`)
+const dur = (ms: number): string =>
+  ms < 60_000 ? s().took(Math.max(0, Math.round(ms / 1000)), 0, 0) : ms < 3600_000 ? s().took(0, Math.round(ms / 60_000), 0) : s().took(0, Math.round((ms % 3600_000) / 60_000), Math.floor(ms / 3600_000))
 /** A duration in plain words: 25 分钟, 1 小时 10 分钟. */
-export const spanText = (ms: number): string => {
-  const m = Math.max(1, Math.round(ms / 60_000))
-  if (m < 60) return `${m} 分钟`
-  const h = Math.floor(m / 60)
-  return m % 60 ? `${h} 小时 ${m % 60} 分钟` : `${h} 小时`
-}
-export type ChangeSummary = { title: string; lines: string[]; badge: string; ids: string[]; text: string; ttlMs: number }
+export const spanText = (ms: number): string => s().span(Math.max(1, Math.round(ms / 60_000)))
+/** `older`: the last line counts questions that waited before; the helper draws it dimmer. */
+export type ChangeSummary = { title: string; lines: string[]; older: boolean; badge: string; ids: string[]; text: string; ttlMs: number }
 /**
  * What changed while the island was off or the person away (design F8): only rows whose state began
  * in that time. Older waiting rows are not news; their number gets its own, honest line.
@@ -54,22 +52,22 @@ export type ChangeSummary = { title: string; lines: string[]; badge: string; ids
 export function changesSummary(items: Item[], since: number, now: number, kind: 'off' | 'away'): ChangeSummary | undefined {
   if (now - since < 60_000) return undefined
   const fresh = (i: Item) => i.stateSince >= since
-  const names = (xs: Item[]) => xs.slice(0, 2).map((i) => `「${displayName(i)}」`).join('') + (xs.length > 2 ? ` 等 ${xs.length} 个` : '')
+  const t = s()
   const asks = items.filter((i) => i.state === 'needs_you' && fresh(i)).sort((a, b) => a.stateSince - b.stateSince)
   const failed = items.filter((i) => i.state === 'failed' && fresh(i))
   const done = items.filter((i) => (i.state === 'done' || i.state === 'interrupted') && fresh(i))
   const older = items.filter((i) => i.state === 'needs_you' && !fresh(i)).length
   const lines: string[] = []
-  if (asks.length) lines.push(`${asks.length} 个问题在等你回答：${names(asks)}`)
-  if (failed.length) lines.push(`${failed.length} 个任务失败：${failed.slice(0, 2).map(displayName).join('、')}${failed.length > 2 ? ` 等 ${failed.length} 个` : ''}`)
-  if (done.length) lines.push(`${done.length} 个任务完成`)
+  if (asks.length) lines.push(t.sumAsks(asks.length, t.quoted(asks.slice(0, 2).map(displayName), asks.length)))
+  if (failed.length) lines.push(t.sumFailed(failed.length, t.listed(failed.slice(0, 2).map(displayName), failed.length)))
+  if (done.length) lines.push(t.sumDone(done.length))
   if (!lines.length) return undefined
-  if (older) lines.push(`另有 ${older} 个问题之前就在等你`)
-  const title = kind === 'off' ? `关闭的 ${spanText(now - since)}里` : `你离开的 ${spanText(now - since)}里`
+  if (older) lines.push(t.sumOlder(older))
+  const title = t.sumTitle(kind, spanText(now - since))
   const n = asks.length + failed.length + done.length
   const ids = [...asks, ...failed, ...done].map((i) => i.id)
   // Long ttl: the helper keeps it up until it is hovered or 20 s pass, after the first input (F8).
-  return { title, lines, badge: `${n} 条新消息`, ids, text: [title, ...lines].join('\n'), ttlMs: 20000 }
+  return { title, lines, older: older > 0, badge: t.badge(n), ids, text: [title, ...lines].join('\n'), ttlMs: 20000 }
 }
 /** The island's master switch: on, or off until `until` (epoch ms; absent = until turned on). */
 export type Power = { on: true } | { on: false; until?: number; since: number }
@@ -90,8 +88,8 @@ const hhmm = (t: number) => {
 /** Status bar while off: grey, with the end time; pressing it turns the island on. */
 export function offStatus(p: Power, now: number): { text: string; tone: 'neutral'; tooltip: string } {
   if (p.on) throw new Error('on')
-  const end = p.until === undefined ? '' : new Date(p.until).toDateString() === new Date(now).toDateString() ? `（到 ${hhmm(p.until)}）` : `（到明天 ${hhmm(p.until)}）`
-  return { text: `Island 已关闭${end}`, tone: 'neutral', tooltip: '点击打开 Island' }
+  const end = p.until === undefined ? '' : s().offUntil(hhmm(p.until), new Date(p.until).toDateString() !== new Date(now).toDateString())
+  return { text: s().offText(end), tone: 'neutral', tooltip: s().offTooltip }
 }
 
 /** A title cut to about `max` characters (CJK counts double), on a word boundary when one is near. */
@@ -117,17 +115,24 @@ export function shortTitle(t: string, max = 24): string {
  * name exactly what to click, number first.
  * `again`: this bot was opened by the previous jump too, so nothing visible changes; say so plainly.
  */
-export function jumpHint(it: Pick<Item, 'kind' | 'bot' | 'workspace' | 'title' | 'name' | 'tab' | 'botChat' | 'openUrl'>, again: boolean): string | undefined {
-  const bot = it.bot ?? it.workspace ?? 'Orca'
-  const lead = again ? `${bot} 已经打开。` : `已打开 ${bot}。`
+type HintFor = Pick<Item, 'kind' | 'bot' | 'workspace' | 'title' | 'name' | 'tab' | 'botChat' | 'openUrl'>
+export function jumpHint(it: HintFor, again: boolean): string | undefined {
+  const st = jumpStep(it)
+  return st && s().jumpHint(st.num, s().jumpLead(it.bot ?? it.workspace ?? 'Orca', again), st.step)
+}
+const rowJump = (it: HintFor): string | undefined => {
+  const st = jumpStep(it)
+  return st && s().rowJump(st.num, st.step)
+}
+/** Where to click once Orca shows the bot, with the item's number when it has one. */
+export function jumpStep(it: HintFor): { num?: string; step: string } | undefined {
   if (it.kind === 'bot_item') {
     if (opensItem(it.openUrl)) return undefined
     const t = it.name ?? it.title
     const m = /^(#\d+)\s*(.*)$/.exec(t)
-    const label = m ? `${m[1]} ${shortTitle(m[2])}` : shortTitle(t)
-    return `${m ? m[1] + '：' : ''}${lead}请在右侧「主页」→「需要你处理」里点开「${label}」`
+    return { num: m?.[1], step: s().stepHome(m ? `${m[1]} ${shortTitle(m[2])}` : shortTitle(t)) }
   }
-  if (it.tab) return `${lead}请在右侧「聊天」里切到「${shortTitle(it.tab, 20)}」`
+  if (it.tab) return { step: s().stepChat(shortTitle(it.tab, 20)) }
   return undefined
 }
 
@@ -137,14 +142,15 @@ export const rowSource = (i: Item): 'terminal' | 'bot' | 'orca' | '' =>
 
 /** The one line of a peek. */
 export function peekLine(i: Item): string {
-  const took = i.stateSince > i.startedAt ? ` · 用时 ${dur(i.stateSince - i.startedAt)}` : ''
-  if (i.state === 'needs_you') return i.detail ?? '需要你处理'
-  if (i.botChat && i.state === 'done') return `回复了${i.detail ? ` · ${i.detail}` : ''}`
-  if (i.state === 'failed') return `失败${i.detail ? ` · ${i.detail}` : took}`
-  if (i.state === 'interrupted') return `已中断${took}`
-  return i.state === 'done' ? `完成${took}` : '运行中'
+  const t = s()
+  const took = i.stateSince > i.startedAt ? t.tookSuffix(dur(i.stateSince - i.startedAt)) : ''
+  if (i.state === 'needs_you') return i.detail ?? t.needsYouLine
+  if (i.botChat && i.state === 'done') return `${t.replied}${i.detail ? ` · ${i.detail}` : ''}`
+  if (i.state === 'failed') return `${t.states.failed}${i.detail ? ` · ${i.detail}` : took}`
+  if (i.state === 'interrupted') return `${t.states.interrupted}${took}`
+  return i.state === 'done' ? `${t.states.done}${took}` : t.states.working
 }
-export const groupLabel = (i: Item): string => i.bot ?? i.project ?? (i.kind && i.kind !== 'session' ? 'Orca' : MINE)
+export const groupLabel = (i: Item): string => i.bot ?? i.project ?? (i.kind && i.kind !== 'session' ? 'Orca' : s().mine)
 
 export function pluginDirFrom(metaUrl: string | undefined, cwd: string): string {
   if (metaUrl && metaUrl.startsWith('file:')) return resolve(dirname(fileURLToPath(metaUrl)), '..')
@@ -170,15 +176,16 @@ export function islandState(e: AgentEvent): { state: string; outcome?: string } 
 export { itemIdOf as itemId } from './state'
 
 /** Status bar text for a summary (L1). */
-export function statusText(s: Summary, next?: Item): { text: string; tone: 'neutral' | 'warning' | 'danger' | 'success'; tooltip: string } {
+export function statusText(sum: Summary, next?: Item): { text: string; tone: 'neutral' | 'warning' | 'danger' | 'success'; tooltip: string } {
+  const st = s().states
   const parts: string[] = []
-  if (s.blocked) parts.push(`需要你 ${s.blocked}`)
-  if (s.unreadFailed) parts.push(`失败 ${s.unreadFailed}`)
-  if (s.unreadDone) parts.push(`完成 ${s.unreadDone}`)
-  if (s.working) parts.push(`运行中 ${s.working}`)
+  if (sum.blocked) parts.push(`${st.needs_you} ${sum.blocked}`)
+  if (sum.unreadFailed) parts.push(`${st.failed} ${sum.unreadFailed}`)
+  if (sum.unreadDone) parts.push(`${st.done} ${sum.unreadDone}`)
+  if (sum.working) parts.push(`${st.working} ${sum.working}`)
   const text = parts.join(' · ') || 'Island'
-  const tone = s.blocked ? 'warning' : s.unreadFailed ? 'danger' : s.unreadDone ? 'success' : 'neutral'
-  const tooltip = next ? `下一个：${displayName(next)}（${groupLabel(next)}），点击跳转` : 'Island for Orca'
+  const tone = sum.blocked ? 'warning' : sum.unreadFailed ? 'danger' : sum.unreadDone ? 'success' : 'neutral'
+  const tooltip = next ? s().statusTooltip(displayName(next), groupLabel(next)) : 'Island for Orca'
   return { text, tone, tooltip }
 }
 
@@ -190,18 +197,37 @@ export function notificationFor(a: Alert, items: Item[]): { title: string; body:
   if (its.length === 1) {
     const i = its[0]
     const name = displayName(i)
+    const t = s()
     const title =
       i.botChat && i.state === 'done'
-        ? `${i.bot ?? name} 回复了`
+        ? t.botReplied(i.bot ?? name)
         : i.kind && i.kind !== 'session'
-          ? i.bot ? `${i.bot} 需要你：${name}` : name
-          : `${{ needs_you: '需要你', failed: '失败', done: '完成', interrupted: '已中断', working: '运行中' }[i.state]}：${name}`
+          ? i.bot ? t.botNeedsYou(i.bot, name) : name
+          : `${t.states[i.state]}${t.colon}${name}`
     return { title, body: i.detail ?? (secondary(i) || groupLabel(i)) }
   }
   const c = a.counts
-  const bits = [c.needs_you && `${c.needs_you} 个需要你`, c.failed && `${c.failed} 个失败`, c.done && `${c.done} 个完成`, c.interrupted && `${c.interrupted} 个中断`].filter(Boolean)
-  return { title: `Island for Orca: ${bits.join('，')}`, body: its.map(displayName).slice(0, 4).join(' · ') }
+  return { title: `Island for Orca: ${s().notifyCounts(c)}`, body: its.map(displayName).slice(0, 4).join(' · ') }
 }
+
+/** The system's languages, most preferred first: the same list the helper gets from `Locale.preferredLanguages`. */
+export function systemLanguages(): string[] {
+  if (testDeps.languages) return testDeps.languages
+  if (process.platform === 'darwin') {
+    try {
+      return parseAppleLanguages(execFileSync('/usr/bin/defaults', ['read', '-g', 'AppleLanguages'], { encoding: 'utf8', timeout: 2000 }))
+    } catch {
+      // No AppleLanguages for this user: fall through to the process locale.
+    }
+  }
+  return [Intl.DateTimeFormat().resolvedOptions().locale]
+}
+/** `defaults read -g AppleLanguages` prints a property list array: `(\n    "en-GB",\n    "zh-Hans-CN"\n)`. */
+export const parseAppleLanguages = (out: string): string[] =>
+  out
+    .split('\n')
+    .map((l) => l.trim().replace(/,$/, '').replace(/^"(.*)"$/, '$1'))
+    .filter((l) => l && l !== '(' && l !== ')')
 
 const timers = {
   now: () => Date.now(),
@@ -218,6 +244,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
   const pluginDir = pluginDirFrom(metaUrl, process.cwd())
   orca.log(`activate: pluginDir=${pluginDir} node=${process.version} pid=${process.pid} platform=${process.platform}`)
+  const lang = pickLang(systemLanguages())
+  setLang(lang)
+  orca.log(`language: ${lang}`)
 
   const disposers: (() => void)[] = []
   let disposed = false
@@ -284,7 +313,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   /** When the screen was locked (for the away summary's span and its "new" cut-off). */
   let lockedSince: number | undefined
   /** The summary as the helper takes it: one peek message with a title, lines, a badge and the new rows. */
-  const summaryMsg = (c: ChangeSummary | undefined) => (c ? { text: c.text, title: c.title, lines: c.lines, badge: c.badge, ids: c.ids, ttlMs: c.ttlMs } : undefined)
+  const summaryMsg = (c: ChangeSummary | undefined) => (c ? { text: c.text, title: c.title, lines: c.lines, older: c.older, badge: c.badge, ids: c.ids, ttlMs: c.ttlMs } : undefined)
   // ---- master switch -------------------------------------------------------------------------
   const POWER_KEY = 'island:power'
   let power: Power = { on: true }
@@ -301,14 +330,14 @@ export default function activate(orca: OrcaWorkerApi): void {
    * The status bar is the way back when the island is off, so an update that Orca refuses (it does
    * for a moment after a load) is retried until it lands; only a landed update is remembered.
    */
-  const pushStatus = async (s: Summary, force = false): Promise<void> => {
-    const st = power.on ? statusText(s, store.next()) : offStatus(power, wall())
+  const pushStatus = async (sum: Summary, force = false): Promise<void> => {
+    const st = power.on ? statusText(sum, store.next()) : offStatus(power, wall())
     const k = JSON.stringify([st, power.on])
     if (k === lastStatus && !force) return
     try {
       await orca.host.call('statusBar.update', { id: 'island-summary', ...st, visible: true })
       // The pause button is there only while the island is on (off: the summary item turns it on).
-      await orca.host.call('statusBar.update', { id: 'island-power', visible: power.on, tooltip: '关闭 Island 1 小时（列表顶部 ⏻ 有更多选项）' })
+      await orca.host.call('statusBar.update', { id: 'island-power', visible: power.on, tooltip: s().powerTooltip })
       lastStatus = k
       if (statusFails || !power.on) orca.log(`status bar: ${st.text}${statusFails ? ` (after ${statusFails} refused)` : ''}`)
       statusFails = 0
@@ -351,7 +380,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   const row = (i: Item) => {
     const t = jumpTarget(i)
     const source = rowSource(i)
-    return { ...i, title: displayName(i), sub: secondary(i), group: groupLabel(i), reply: !!i.botChat && i.state === 'done', line: peekLine(i), jump: jumpHint(i, false)?.replace(/^(#\d+：)?已打开 [^。]+。/, '$1打开后') ?? (t.tab ? `${t.label}（标签「${t.tab}」）` : t.label), isNew: i.state === 'needs_you' && i.unread, source }
+    return { ...i, title: displayName(i), sub: secondary(i), group: groupLabel(i), reply: !!i.botChat && i.state === 'done', line: peekLine(i), jump: rowJump(i) ?? (t.tab ? s().labelWithTab(t.label, t.tab) : t.label), isNew: i.state === 'needs_you' && i.unread, source }
   }
   // Peeks shown and peeks not shown (with why), kept in memory so a live check has evidence.
   const peekLog: Record<string, unknown>[] = []
@@ -608,10 +637,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     // switch is off; none = nothing to answer.
     if (it.kind === 'bot_item') {
       // One block per question, each with its own options; the whole text only when there are none.
-      const where = jumpHint(it, false)?.replace(/^(#\d+：)?已打开 [^。]+。/, '去 Orca 后，')
+      const st = jumpStep(it)
+      const where = st && s().detailNote(st.step)
       d = it.asks?.length
-        ? { ...base, question: it.intro ?? '', asks: it.asks, inputKind: 'orca', primary: '去 Orca 回答', note: where }
-        : { ...base, question: it.question ?? it.detail, inputKind: 'orca', primary: '去 Orca 回答', note: where }
+        ? { ...base, question: it.intro ?? '', asks: it.asks, inputKind: 'orca', primary: s().answerInOrca, note: where }
+        : { ...base, question: it.question ?? it.detail, inputKind: 'orca', primary: s().answerInOrca, note: where }
     }
     else if (it.state === 'needs_you' && it.terminalId && (it.agent === 'claude' || !it.agent) && !canAnswer()) {
       // Switch off: the terminal is not read, so only what Orca's agent list says is shown.
@@ -620,19 +650,18 @@ export default function activate(orca: OrcaWorkerApi): void {
       const p = await readLines(it.terminalId).then(parsePrompt).catch(() => null)
       if (openId !== id) return undefined
       if (p && !p.editing) d = { ...base, question: `${p.title}\n${p.ask === p.question ? '' : p.ask + '\n'}${p.question}`.trim(), options: p.options.filter((o) => o.freeText !== 'type'), textOption: p.options.find((o) => o.freeText)?.n, answerable: true, signature: p.signature }
-      else d = { ...base, question: it.detail, inputKind: 'orca', note: p ? '终端里正在输入，请在 Orca 里回答' : '没能识别这个提示，请在 Orca 里回答' }
-    } else d = { ...base, question: dir.asking(it.paneKey) ?? it.question ?? it.detail, inputKind: it.state === 'needs_you' ? 'orca' : 'none', primary: it.state === 'needs_you' && t.kind !== 'terminal' ? '去 Orca 回答' : t.label }
+      else d = { ...base, question: it.detail, inputKind: 'orca', note: p ? s().typingInTerminal : s().unknownPrompt }
+    } else d = { ...base, question: dir.asking(it.paneKey) ?? it.question ?? it.detail, inputKind: it.state === 'needs_you' ? 'orca' : 'none', primary: it.state === 'needs_you' && t.kind !== 'terminal' ? s().answerInOrca : t.label }
     bridge?.send(d as HelperMsg)
     return d
   }
-  const REASON: Record<string, string> = { gone: '已在别处处理', editing: '终端里正在输入，没有发送', unfocused: '没能切到这个终端，没有发送', refused: 'Orca 没有接受这次输入', unsupported: '这个选项不能在这里回答', empty: '内容为空', error: '读取终端失败，没有继续发送' }
   const answerFrom = async (msg: { id?: unknown; option?: unknown; text?: unknown; signature?: unknown }): Promise<Record<string, unknown>> => {
     const it = typeof msg.id === 'string' ? store.get(msg.id) : undefined
     let out: Record<string, unknown>
-    if (!it?.terminalId || !canAnswer() || typeof msg.option !== 'number' || typeof msg.signature !== 'string') out = { ok: false, text: REASON.unsupported }
+    if (!it?.terminalId || !canAnswer() || typeof msg.option !== 'number' || typeof msg.signature !== 'string') out = { ok: false, text: s().reasons.unsupported }
     else {
       const r = await answerer.answer(it.terminalId, ioFor(it), { signature: msg.signature, option: msg.option, ...(typeof msg.text === 'string' ? { text: msg.text } : {}) })
-      out = r.ok ? { ok: true, text: r.confirmed ? '已发送' : '已发送，但提示还在，请到 Orca 里确认' } : !power.on ? { ok: false, reason: 'off', text: 'Island 已关闭，没有发送' } : { ok: false, reason: r.reason, text: REASON[r.reason] }
+      out = r.ok ? { ok: true, text: r.confirmed ? s().sent : s().sentStillUp } : !power.on ? { ok: false, reason: 'off', text: s().offNotSent } : { ok: false, reason: r.reason, text: s().reasons[r.reason] }
     }
     bridge?.send({ type: 'answered', id: String(msg.id ?? ''), ...out })
     return out
@@ -653,7 +682,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     allowAnswer: settings.allowAnswer,
     /** The switch is offered only when terminal access was granted. */
     answerGranted: ['terminal:read', 'terminal:send'].every((c) => orca.grantedCapabilities.includes(c)),
-    locale: 'zh-CN'
+    locale: lang
   })
 
   const setMode = async (m: GroupMode): Promise<void> => {
@@ -677,7 +706,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         if (action === 'pick' && id) {
           // Orca lets only you answer bot items: open where it can be answered, and remind which one.
           await focusItem(id)
-          bridge?.send({ type: 'picked', id, text: typeof msg.label === 'string' ? `已为你打开 Orca，请在那里选择「${msg.label}」` : '已为你打开 Orca' })
+          bridge?.send({ type: 'picked', id, text: s().picked(typeof msg.label === 'string' ? msg.label : undefined) })
         } else if ((action === 'focus' || action === 'jump') && id) {
           peeks.skip()
           await focusItem(id)
@@ -688,14 +717,14 @@ export default function activate(orca: OrcaWorkerApi): void {
           if (r) {
             undoStack = { items: [r.item], at: Date.now() }
             persistSnoozes()
-            bridge?.send({ type: 'toast', text: r.kind === 'snoozed' ? '已隐藏，问题仍待处理（30 分钟后再提醒）' : '已移除', undo: true })
+            bridge?.send({ type: 'toast', text: r.kind === 'snoozed' ? s().snoozedToast : s().removedToast, undo: true })
           }
         } else if (action === 'clear_finished') {
           const gone = store.clearFinished()
           if (gone.length) {
             undoStack = { items: gone, at: Date.now() }
             persistSnoozes()
-            bridge?.send({ type: 'toast', text: `已清空 ${gone.length} 项`, undo: true })
+            bridge?.send({ type: 'toast', text: s().clearedToast(gone.length), undo: true })
           }
         } else if (action === 'undo') {
           if (undoStack && Date.now() - undoStack.at < 10_000) store.undo(undoStack.items)
@@ -789,7 +818,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     orca.log(`helper build: ${build.reason}${build.detail ? ` (${build.detail})` : ''}; using the JXA helper`)
     if (build.reason === 'no-swiftc' && !toldNoSwiftc) {
       toldNoSwiftc = true
-      void orca.host.call('notifications.show', { title: 'Island for Orca：正在使用简化版 Island', body: '安装 Xcode 命令行工具后可使用完整版：在终端运行 xcode-select --install，然后重启插件。' }).catch(() => undefined)
+      void orca.host.call('notifications.show', { title: s().simpleTitle, body: s().simpleBody }).catch(() => undefined)
     }
     return undefined
   }
@@ -866,7 +895,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (!next.on) {
       // The one notification while off: how to get back (sent as it goes off; it says where).
       void orca.host
-        .call('notifications.show', { title: 'Island 已关闭', body: `${next.until ? `会在 ${new Date(next.until).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 自动打开。` : ''}点状态栏的「Island 已关闭」或在插件设置里打开「启用 Island」。` })
+        .call('notifications.show', { title: s().offTitle, body: s().offBody(next.until ? hhmm(next.until) : undefined) })
         .catch((e) => orca.log(`notifications.show failed: ${String(e)}`))
       peeks.clear()
       openId = undefined

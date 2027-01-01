@@ -25,6 +25,7 @@ Orca ──events / host API──▶ worker (src/worker.ts) ──JSON Lines─
 | `tui.ts`, `answer.ts` | Parse a Claude Code prompt from terminal lines, and answer it only if its signature is unchanged. |
 | `peek.ts` | Which item the collapsed island previews, one at a time. |
 | `bridge.ts` | Spawns the helper and does the `hello`/`ready` handshake. Restarts with 1 s→60 s backoff, and replays items after a restart. Stops retrying after more than 3 crashes in 60 s, then falls back to notifications. |
+| `strings.ts` | Every string the worker shows or sends, one table per language (English and Chinese). At activation the worker reads the system languages (`AppleLanguages` on macOS) and picks the first one that has a table, else English. It sends that choice to the helper as `locale`, so both use one language. To add a language, add a table to `src/strings.ts` and one to `Strings` in `helper/island.swift`. |
 | `helper-build.ts` | First-run compile of `helper/island.swift` with `xcrun swiftc -O` into `~/Library/Caches/orca-island/<hash>/`. Falls back to JXA without swiftc. |
 
 ### State machine
@@ -77,6 +78,8 @@ Bots that run on another computer are skipped.
 - **Hotkey.** Global hotkey ⌃⌥⇧U via Carbon `RegisterEventHotKey`, so no Accessibility permission is needed.
 - **Single instance.** A `flock` lock file. A second helper exits with code 3.
 - **Capture.** `sharingType = .none` by default ("hide from capture").
+- **Language.** All text the helper draws lives in `Strings`, one table per language (English and Chinese). The `locale` in
+  the config picks the table; without one, the first system language that has a table; else English.
 - `helper/island.jxa.js` is a reduced fallback (pill only) for Macs without the Xcode command-line tools.
 
 ### Protocol (JSON Lines, one object per line, `v: 1`)
@@ -85,10 +88,10 @@ Worker → helper:
 
 | type | |
 |---|---|
-| `hello`, `config` | bundle id of Orca, settings |
+| `hello`, `config` | bundle id of Orca, settings; optional `locale` (BCP-47) picks the helper's language, else the system's |
 | `upsert` / `remove` / `reset` | items |
 | `groups` | list grouping (by project or bot) |
-| `peek` | preview one item, or a summary text |
+| `peek` | preview one item, or a summary text; a summary with `older` draws its last line (questions that waited before) dimmer |
 | `detail` | question, options and input kind for an opened row |
 | `picked`, `answered`, `hint`, `toast` | feedback after an action |
 | `summary` | counts |

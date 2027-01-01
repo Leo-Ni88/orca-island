@@ -4,6 +4,7 @@
 import { execFile } from 'node:child_process'
 import { unwatchFile, watchFile } from 'node:fs'
 import { join } from 'node:path'
+import { s } from './strings'
 
 export const DEFAULT_CLI = '/Applications/Orca.app/Contents/Resources/bin/orca'
 
@@ -128,8 +129,8 @@ export function parsePlugins(result: Any, now: number): External[] {
       kind: 'plugin' as const,
       version: String(p.consentFingerprint ?? p.version ?? ''),
       state: 'needs_you' as const,
-      title: `插件需要重新授权：${p.name}`,
-      detail: '设置 → 插件',
+      title: s().pluginReconsent(p.name),
+      detail: s().pluginWhere,
       since: now
     }))
 }
@@ -143,7 +144,7 @@ export function parseFailedRuns(result: Any): External[] {
       kind: 'automation' as const,
       version: String(r.id),
       state: 'failed' as const,
-      title: `自动化失败：${r.title}`,
+      title: s().automationFailed(r.title),
       detail: firstLine(typeof r.error === 'string' ? r.error : r.error?.message),
       since: r.createdAt ?? 0,
       worktreeId: r.workspaceId ?? undefined
@@ -158,7 +159,7 @@ export function parseGates(result: Any, objective: string | undefined, now: numb
       kind: 'gate' as const,
       version: String(g.id),
       state: 'needs_you' as const,
-      title: `编排等你决定：${firstLine(g.question) ?? g.id}`,
+      title: s().gateWaiting(firstLine(g.question) ?? g.id),
       detail: objective,
       options: gateOptions(g.options),
       since: now
